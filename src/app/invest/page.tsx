@@ -111,17 +111,19 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
         </div>
         <StackBar
           parts={[
-            { value: poolTotal, color: "#1F5F8B" },
-            { value: data.savings.thisYear, color: "#8FB8D8" },
+            ...data.pool.map((p) => ({ value: p.balance, color: COLORS[p.name] })),
+            { value: data.savings.thisYear, color: SAVINGS_COLOR },
           ]}
         />
-        <div className="grid grid-cols-2 gap-2 text-[12px]">
-          <Legend1 color="#1F5F8B" name="原資" value={poolTotal} />
+        <div className="grid grid-cols-3 gap-2 text-[12px]">
+          {data.pool.map((p) => (
+            <Legend1 key={p.name} color={COLORS[p.name]} name={p.name === "ゆうちょ(投資用)" ? "ゆうちょ投資" : p.name} value={p.balance} />
+          ))}
           <Legend1
-            color="#8FB8D8"
+            color={SAVINGS_COLOR}
             name={
               <>
-                <Auto>{data.year}年</Auto>の貯蓄（投信）
+                <Auto>{data.year}年</Auto>の貯蓄
               </>
             }
             value={data.savings.thisYear}
@@ -148,10 +150,12 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
 
 const COLORS: Record<string, string> = {
   "投資信託/SBI": "#1F5F8B",
-  iDeCo: "#4C86B5",
-  "ゆうちょ(投資用)": "#8FB8D8",
-  SBI証券: "#C9DBEA",
+  iDeCo: "#3FA39A",
+  "ゆうちょ(投資用)": "#E3A548",
+  SBI証券: "#9C7BB5",
 };
+/** 今年の貯蓄（投信）: まだ原資に入っていないお金 */
+const SAVINGS_COLOR = "#F1D8A6";
 
 /** 割合の横棒（色ごとに区切る） */
 function StackBar({ parts, height = 14 }: { parts: { value: number; color: string }[]; height?: number }) {
@@ -381,39 +385,39 @@ function GainCard({ data, reload }: { data: InvestData; reload: () => Promise<vo
         </div>
       )}
 
-      {/* 運用中の評価額がどこまで下がると通算マイナスか */}
-      {investedTotal > 0 && breakEven > 0 && (
-        <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel p-3">
-          <div className="flex items-baseline justify-between">
-            <span className="text-[12px] font-bold">通算がマイナスになるライン</span>
-            <span className="text-[18px] font-bold text-over">{(drop * 100).toFixed(0)}%</span>
-          </div>
-          {(() => {
-            const scale = investedTotal * 1.08;
-            const be = (breakEven / scale) * 100;
-            const now = (investedTotal / scale) * 100;
+      {/* 運用中の評価額がどこまで下がると、含み益・通算がゼロになるか */}
+      {investedTotal > 0 && (
+        <div className="flex flex-col gap-1 rounded-xl border border-line bg-panel p-3">
+          <div className="pb-1 text-[12px] font-bold">投信・iDeCo の評価額がどこまで下がると</div>
+          {[
+            { label: "いま", sub: "評価額", value: investedTotal, color: "#1F5F8B", tone: "text-ink" },
+            { label: "含み益ゼロ", sub: "元本まで下落", value: costTotal, color: "#8A8D93", tone: "text-sub" },
+            ...(breakEven > 0
+              ? [{ label: "通算ゼロ", sub: `確定益 ${man(realized)} も消える`, value: breakEven, color: "#C8661C", tone: "text-over" }]
+              : []),
+          ].map((r, i) => {
+            const pct = ((r.value - investedTotal) / investedTotal) * 100;
             return (
-              <div className="relative mt-5 mb-6 h-4">
-                <div className="absolute inset-y-0 left-0 rounded-l-md bg-over-soft" style={{ width: `${be}%` }} />
-                <div className="absolute inset-y-0 rounded-r-md bg-accent-soft" style={{ left: `${be}%`, width: `${now - be}%` }} />
-                <div className="absolute inset-y-0 border-l-2 border-dashed border-over" style={{ left: `${be}%` }} />
-                <div className="absolute -inset-y-1 w-[3px] rounded bg-accent" style={{ left: `calc(${now}% - 1.5px)` }} />
-                <span className="absolute -top-5 -translate-x-1/2 whitespace-nowrap text-[11px] font-bold text-over" style={{ left: `${be}%` }}>
-                  {man(breakEven)}
+              <div key={r.label} className="grid grid-cols-[76px_minmax(0,1fr)_52px] items-center gap-2 py-1">
+                <span className="flex flex-col leading-tight">
+                  <span className={`text-[13px] font-bold ${r.tone}`}>{r.label}</span>
+                  <span className="text-[10px] text-sub">{r.sub}</span>
                 </span>
-                <span className="absolute -top-5 -translate-x-full whitespace-nowrap text-[11px] font-bold text-accent" style={{ left: `${now}%` }}>
-                  いま {man(investedTotal)}
+                <span className="flex items-center gap-1.5">
+                  <span className="h-3 rounded" style={{ width: `${(r.value / investedTotal) * 75}%`, background: r.color }} />
+                  <span className={`shrink-0 text-[13px] font-bold ${r.tone}`}>{man(r.value)}</span>
                 </span>
-                <span className="absolute left-1 top-5 text-[10px] text-over">ここより下で通算マイナス</span>
-                <span
-                  className="absolute top-5 -translate-x-1/2 whitespace-nowrap text-[10px] text-sub"
-                  style={{ left: `${(be + now) / 2}%` }}
-                >
-                  ← {(drop * 100).toFixed(0)}% →
+                <span className={`text-right text-[13px] font-bold ${i === 0 ? "text-sub" : r.tone}`}>
+                  {i === 0 ? "" : `${pct.toFixed(0)}%`}
                 </span>
               </div>
             );
-          })()}
+          })}
+          {breakEven > 0 && (
+            <div className="mt-1 rounded-[8px] bg-over-soft px-2.5 py-1.5 text-[12px] font-bold text-over">
+              いまから {Math.abs(((breakEven - investedTotal) / investedTotal) * 100).toFixed(0)}% 下がるまでは通算プラス
+            </div>
+          )}
         </div>
       )}
       {investedTotal > 0 && breakEven <= 0 && (
