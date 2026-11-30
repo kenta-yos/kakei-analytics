@@ -78,6 +78,13 @@
       "when": 1796012406651,
       "tag": "0010_special_b_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796013646391,
+      "tag": "0011_drop_special_expenses_b",
+      "breakpoints": true
     }
   ]
 }

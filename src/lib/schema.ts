@@ -147,20 +147,6 @@ export const standardBudgetSettings = pgTable("standard_budget_settings", {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 特別経費B予測テーブル（月別の予測アイテム）
-// ─────────────────────────────────────────────────────────────────────────────
-export const specialExpensesB = pgTable("special_expenses_b", {
-  id: serial("id").primaryKey(),
-  year: integer("year").notNull(),
-  month: integer("month").notNull(),
-  itemName: text("item_name").notNull(),
-  plannedAmount: integer("planned_amount").notNull().default(0),
-  memo: text("memo"),
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
-}, (t) => [index("special_expenses_b_year_month_idx").on(t.year, t.month)]);
-
-// ─────────────────────────────────────────────────────────────────────────────
 // 特別経費B の予定（支出・収入）。繰り返しをルールで持つ
 //   interval_months: 0 = 1回だけ（start_ym の月）、1 = 毎月、12 = 毎年、n = n か月ごと
 //   start_ym / end_ym: YYYYMM。end_ym が null なら終わりなし
@@ -243,8 +229,6 @@ export type FireSettings = typeof fireSettings.$inferSelect;
 export type StandardBudget = typeof standardBudgets.$inferSelect;
 export type NewStandardBudget = typeof standardBudgets.$inferInsert;
 export type StandardBudgetSettings = typeof standardBudgetSettings.$inferSelect;
-export type SpecialExpenseB = typeof specialExpensesB.$inferSelect;
-export type NewSpecialExpenseB = typeof specialExpensesB.$inferInsert;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 型エクスポート
