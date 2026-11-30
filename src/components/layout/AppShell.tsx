@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AnalysisIcon, FireIcon, HomeIcon, KessanIcon, SettingsIcon } from "@/components/ui/icons";
+import { AnalysisIcon, FireIcon, HomeIcon, KessanIcon, SettingsIcon, TrendIcon } from "@/components/ui/icons";
 
 const NAV = [
   { href: "/", label: "ホーム", icon: HomeIcon, match: (p: string) => p === "/" },
   { href: "/kessan", label: "決算", icon: KessanIcon, match: (p: string) => p.startsWith("/kessan") },
   { href: "/analysis/pace", label: "分析", icon: AnalysisIcon, match: (p: string) => p.startsWith("/analysis") },
+  { href: "/invest", label: "投資", icon: TrendIcon, match: (p: string) => p.startsWith("/invest") || p.startsWith("/valuation") },
   { href: "/fire", label: "FIRE", icon: FireIcon, match: (p: string) => p.startsWith("/fire") },
 ];
 
@@ -49,7 +50,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="min-w-0">{children}</div>
 
       {showTabs && (
-        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-line bg-card px-2 pb-[max(env(safe-area-inset-bottom),12px)] pt-1 lg:hidden">
+        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-card px-2 pb-[max(env(safe-area-inset-bottom),12px)] pt-1 lg:hidden">
           {NAV.map(({ href, label, icon: Icon, match }) => (
             <Link
               key={href}

@@ -204,6 +204,7 @@ export const fireSettings = pgTable("fire_settings", {
   pensionSalary: integer("pension_salary").notNull().default(0), // ねんきん定期便: 直近の標準報酬月額
   pensionStartAge: integer("pension_start_age").notNull().default(65), // 年金の受給開始年齢
   targetRetireAge: integer("target_retire_age").notNull().default(50), // 逆算: 何歳でリタイアしたいか
+  savingsMovedYear: integer("savings_moved_year"), // 貯蓄（投信）を何年分までゆうちょ(投資用)へ移したか
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
