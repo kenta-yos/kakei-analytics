@@ -58,15 +58,13 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
     <>
       {/* いまの金融資産 */}
       <Card className="flex flex-col gap-3">
-        <div className="flex items-end justify-between gap-2">
-          <div>
-            <div className="lbl">
-              いまの金融資産（<Auto>{data.month}月末</Auto>）
-            </div>
-            <div className="text-[30px] font-bold leading-tight">{yen(total)}</div>
+        <div>
+          <div className="lbl">
+            いまの金融資産（<Auto>{data.month}月末</Auto>）
           </div>
-          <GainPill value={investedTotal - costTotal} label="含み益" />
+          <div className="text-[30px] font-bold leading-tight">{yen(total)}</div>
         </div>
+        <UnrealizedBlock value={investedTotal} cost={costTotal} />
         <StackBar
           parts={[
             ...data.invested.map((i) => ({ value: i.value, color: COLORS[i.name] })),
@@ -169,16 +167,36 @@ function StackBar({ parts, height = 14 }: { parts: { value: number; color: strin
   );
 }
 
-function GainPill({ value, label }: { value: number; label: string }) {
-  const up = value >= 0;
+/** 含み損益: 大きな金額と率、元本と増えた分の横棒 */
+function UnrealizedBlock({ value, cost }: { value: number; cost: number }) {
+  const gain = value - cost;
+  const up = gain >= 0;
+  const rate = cost > 0 ? (gain / cost) * 100 : 0;
+  const base = Math.max(value, cost) || 1;
   return (
-    <span className={`flex shrink-0 flex-col items-end rounded-xl px-2.5 py-1.5 ${up ? "bg-accent-soft" : "bg-over-soft"}`}>
-      <span className="text-[10px] text-sub">{label}</span>
-      <span className={`text-[15px] font-bold leading-tight ${up ? "text-accent" : "text-over"}`}>
-        {up ? "+" : "−"}
-        {man(Math.abs(value))}
-      </span>
-    </span>
+    <div className={`flex flex-col gap-2 rounded-xl p-3 ${up ? "bg-accent-soft" : "bg-over-soft"}`}>
+      <div className="flex items-end justify-between gap-2">
+        <div>
+          <div className="text-[12px] font-bold text-ink2">含み{up ? "益" : "損"}</div>
+          <div className={`text-[28px] font-bold leading-tight ${up ? "text-accent" : "text-over"}`}>
+            {up ? "+" : "−"}
+            {yen(Math.abs(gain))}
+          </div>
+        </div>
+        <span className={`rounded-full px-2.5 py-1 text-[15px] font-bold text-white ${up ? "bg-accent" : "bg-over-fill"}`}>
+          {up ? "+" : "−"}
+          {Math.abs(rate).toFixed(1)}%
+        </span>
+      </div>
+      <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded">
+        <span className="bg-[#8A8D93]/40" style={{ width: `${(Math.min(value, cost) / base) * 100}%` }} />
+        <span className={up ? "bg-accent" : "bg-over-fill"} style={{ width: `${(Math.abs(gain) / base) * 100}%` }} />
+      </div>
+      <div className="flex justify-between text-[11px] text-sub">
+        <span>元本 {man(cost)}</span>
+        <span>評価額 {man(value)}</span>
+      </div>
+    </div>
   );
 }
 
