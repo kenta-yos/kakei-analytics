@@ -138,6 +138,8 @@ export async function GET(req: NextRequest) {
           label: ASSET_GROUP_LABELS[t] ?? t,
           value: end?.byType[t] ?? 0,
           change: (end?.byType[t] ?? 0) - (start?.byType[t] ?? 0),
+          // 増減のうち、そのグループ自身の損益（生活資金は収支、投資関連資産は運用損益）。残りはグループ間の移動
+          own: t === "invest" ? investGain : operating,
           // 口座ごとの内訳（名称は元の CSV のまま）
           accounts: Array.from(new Set([...Object.keys(end?.byAsset ?? {}), ...Object.keys(start?.byAsset ?? {})]))
             .filter((name) => (end?.byAsset[name]?.type ?? start?.byAsset[name]?.type) === t)

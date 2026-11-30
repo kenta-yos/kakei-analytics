@@ -23,7 +23,7 @@ type Period = {
   netAssets: number | null;
   change: number | null;
   other: number | null;
-  breakdown: { type: string; label: string; value: number; change: number; accounts: { name: string; value: number; change: number }[] }[];
+  breakdown: { type: string; label: string; value: number; change: number; own: number; accounts: { name: string; value: number; change: number }[] }[];
 };
 
 type KessanData = {
@@ -109,6 +109,7 @@ export default function KessanPage() {
                         <span className={`ml-1.5 text-xs font-medium ${b.change >= 0 ? "text-accent" : "text-over"}`}>{signed(b.change)}</span>
                       </span>
                     </button>
+                    {p.change !== null && <GroupSplit type={b.type} own={b.own} moved={b.change - b.own} />}
                     {isOpen && (
                       <div className="mb-2.5 flex flex-col gap-1.5 rounded-[10px] bg-panel px-3 py-2.5">
                         {b.accounts.map((a) => (
@@ -298,6 +299,32 @@ function PlRow({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** グループの増減を「自分の損益」と「もう一方のグループとの間の移動」に分けて示す */
+function GroupSplit({ type, own, moved }: { type: string; own: number; moved: number }) {
+  const invest = type === "invest";
+  const items = [
+    { label: invest ? "運用損益" : "収支", value: own, tone: own >= 0 ? "text-accent" : "text-over" },
+    ...(moved !== 0
+      ? [
+          {
+            label: invest ? (moved > 0 ? "生活資金から移動" : "生活資金へ移動") : moved < 0 ? "投資関連へ移動" : "投資関連から移動",
+            value: moved,
+            tone: "text-sub",
+          },
+        ]
+      : []),
+  ];
+  return (
+    <div className="-mt-1 flex flex-wrap justify-end gap-1.5 pb-2.5">
+      {items.map((it) => (
+        <span key={it.label} className="rounded-full bg-panel px-2 py-0.5 text-[11px] text-ink2">
+          {it.label} <b className={it.tone}>{signed(it.value)}</b>
+        </span>
+      ))}
     </div>
   );
 }
