@@ -16,6 +16,8 @@ type Props = {
   ariaLabel: string;
   /** 小さい表示（一覧のミニグラフ）。余白と角丸を詰める */
   mini?: boolean;
+  /** 棒の上に重ねる折れ線（棒とは別の目盛り。0 の位置に点線） */
+  line?: { values: number[]; color: string } | null;
 };
 
 function useWidth<T extends HTMLElement>() {
@@ -41,6 +43,7 @@ export default function BarChart({
   pointLabels = [],
   ariaLabel,
   mini = false,
+  line = null,
 }: Props) {
   const { ref, width } = useWidth<HTMLDivElement>();
   const n = values.length;
@@ -78,6 +81,30 @@ export default function BarChart({
             </g>
           );
         })}
+        {line && line.values.length === n && (() => {
+          const lo = Math.min(0, ...line.values);
+          const hiL = Math.max(1, ...line.values);
+          const pad = 10;
+          const ly = (v: number) => pad + (1 - (v - lo) / (hiL - lo || 1)) * (height - pad * 2);
+          const pts = line.values.map((v, i) => `${(i * slot + slot / 2).toFixed(1)},${ly(v).toFixed(1)}`);
+          return (
+            <g>
+              {lo < 0 && <line x1={0} x2={width} y1={ly(0)} y2={ly(0)} stroke={line.color} strokeOpacity={0.4} strokeDasharray="2 3" />}
+              <polyline points={pts.join(" ")} fill="none" stroke={line.color} strokeWidth={2.2} strokeLinejoin="round" />
+              {line.values.map((v, i) => (
+                <circle
+                  key={i}
+                  cx={i * slot + slot / 2}
+                  cy={ly(v)}
+                  r={selected === i ? 4.5 : 2.6}
+                  fill={selected === i ? "#fff" : line.color}
+                  stroke={line.color}
+                  strokeWidth={selected === i ? 2.2 : 0}
+                />
+              ))}
+            </g>
+          );
+        })()}
         {refLine !== null && refLine > 0 && (
           <line x1={0} x2={width} y1={height - h(refLine)} y2={height - h(refLine)} stroke="#5D6066" strokeWidth={1.2} strokeDasharray="4 3" />
         )}

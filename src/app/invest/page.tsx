@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import BarChart, { BarAxis } from "@/components/charts/BarChart";
-import { Card, CardTitle, ErrorBox, Loading, Page, PageTitle, useApi } from "@/components/ui/kit";
+import { Card, CardTitle, ErrorBox, Legend, Loading, Page, PageTitle, useApi } from "@/components/ui/kit";
 import { PencilIcon } from "@/components/ui/icons";
 import { num, yen } from "@/lib/format";
 import type { InvestData } from "@/lib/invest";
@@ -168,7 +168,9 @@ function HistoryCard({ data }: { data: InvestData }) {
             {yen(cur.invested)}
             {diff(cur.invested, before && before.invested)}
           </span>
-          <span className="pl-4 text-sub">うち元本 / 含み益</span>
+          <span className="flex items-center gap-1.5 pl-4 text-sub">
+            <span className="h-[3px] w-2.5 bg-over-fill" />元本 / 含み益
+          </span>
           <span className="text-right text-sub">
             {num(cur.cost)} / <span className={cur.invested - cur.cost >= 0 ? "text-accent" : "text-over"}>{cur.invested - cur.cost >= 0 ? "+" : "−"}{num(Math.abs(cur.invested - cur.cost))}</span>
           </span>
@@ -184,13 +186,21 @@ function HistoryCard({ data }: { data: InvestData }) {
       <BarChart
         values={h.map(total)}
         highlight={h.map((x) => x.invested)}
-        height={150}
+        line={{ values: h.map((x) => x.invested - x.cost), color: "#C8661C" }}
+        height={170}
         selected={i}
         onSelect={setSel}
         pointLabels={h.map((x) => ymText(x.ym))}
-        ariaLabel="月末の金融資産。濃い部分が運用中、薄い部分が原資。棒をタップでその月の金額を表示"
+        ariaLabel="月末の金融資産。濃い部分が運用中、薄い部分が原資。折れ線は含み益。棒をタップでその月の金額を表示"
       />
       <BarAxis months={h.map((x) => ({ year: Math.floor(x.ym / 100), month: x.ym % 100 }))} />
+      <Legend
+        items={[
+          { label: "運用中", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-accent" /> },
+          { label: "原資", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-accent-line" /> },
+          { label: "含み益（別の目盛り）", swatch: <span className="h-[3px] w-3.5 bg-over-fill" /> },
+        ]}
+      />
       <span className="lbl -mt-1">棒をタップするとその月の金額を表示</span>
     </Card>
   );
