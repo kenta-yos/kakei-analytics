@@ -1,13 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import LineChart from "@/components/charts/LineChart";
-import { Card, CardTitle, ErrorBox, Legend, Loading, Page, PageTitle, useApi } from "@/components/ui/kit";
-import { CheckIcon, PencilIcon } from "@/components/ui/icons";
+import { useState } from "react";
+import BarChart, { BarAxis } from "@/components/charts/BarChart";
+import { Card, CardTitle, ErrorBox, Loading, Page, PageTitle, useApi } from "@/components/ui/kit";
+import { PencilIcon } from "@/components/ui/icons";
 import { num, yen } from "@/lib/format";
 import type { InvestData } from "@/lib/invest";
-
-const PROJECTION_YEARS = 10;
 
 const ymText = (ym: number) => `${Math.floor(ym / 100)}年${ym % 100}月`;
 const man = (v: number) => `${(v / 10000).toLocaleString("ja-JP", { maximumFractionDigits: 0 })}万`;
@@ -18,7 +16,7 @@ function addMonths(year: number, month: number, n: number) {
 }
 
 export default function InvestPage() {
-  const { data, error, loading, reload } = useApi<InvestData>("/api/invest");
+  const { data, error, loading } = useApi<InvestData>("/api/invest");
 
   return (
     <Page>
@@ -34,42 +32,23 @@ export default function InvestPage() {
       />
       {error && <ErrorBox message={error} />}
       {loading && !data && <Loading />}
-      {data && <Body data={data} reload={reload} />}
+      {data && <Body data={data} />}
     </Page>
   );
 }
 
-function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> }) {
+function Body({ data }: { data: InvestData }) {
   const poolTotal = data.pool.reduce((s, p) => s + p.balance, 0);
   const investedTotal = data.invested.reduce((s, p) => s + p.value, 0);
   const costTotal = data.invested.reduce((s, p) => s + p.cost, 0);
   const total = poolTotal + investedTotal;
 
   // 投資に回せるお金: 原資 + まだ移していない貯蓄（投信）
-  const prev = data.savings.prevYear;
-  const pendingPrev = prev && !prev.done ? prev.amount : 0;
-  const available = poolTotal + pendingPrev + data.savings.thisYear;
+  const available = poolTotal + data.savings.thisYear;
   const monthlyOut = data.monthlyFund + data.monthlyIdeco;
   const runway = monthlyOut > 0 ? Math.floor(available / monthlyOut) : null;
   const runwayEnd = runway !== null ? addMonths(data.year, data.month, runway) : null;
 
-  // 増える見込み: 毎月、原資から投信・iDeCo へ積み立て、運用中は想定利回りで増える
-  const projection = useMemo(() => {
-    const r = Math.pow(1 + data.expectedReturn / 100, 1 / 12) - 1;
-    let pool = available;
-    let inv = investedTotal;
-    let cost = costTotal;
-    const rows = [{ total: pool + inv, inv, cost }];
-    for (let i = 1; i <= PROJECTION_YEARS * 12; i++) {
-      pool += data.monthlyInflow;
-      const out = Math.min(pool, monthlyOut);
-      pool -= out;
-      inv = inv * (1 + r) + out;
-      cost += out;
-      rows.push({ total: pool + inv, inv, cost });
-    }
-    return rows;
-  }, [available, investedTotal, costTotal, monthlyOut, data.monthlyInflow, data.expectedReturn]);
 
   const asOf = data.invested.map((i) => i.valuedYm).filter((v): v is number => v !== null);
   const oldestVal = asOf.length ? Math.min(...asOf) : null;
@@ -131,12 +110,6 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-[13px]">
           <span className="text-sub">原資（ゆうちょ(投資用)・SBI証券）</span>
           <span className="text-right">{yen(poolTotal)}</span>
-          {pendingPrev > 0 && (
-            <>
-              <span className="text-sub">{data.year - 1}年の貯蓄（投信）・未移動</span>
-              <span className="text-right">{yen(pendingPrev)}</span>
-            </>
-          )}
           <span className="text-sub">
             {data.year}年の貯蓄（投信）{data.savings.thisYearUpTo ? `・${data.savings.thisYearUpTo}月の予算まで` : ""}
           </span>
@@ -157,175 +130,68 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
         )}
       </Card>
 
-      {/* 貯蓄（投信）の振替 */}
-      <SavingsCard data={data} reload={reload} />
-
-      {/* 増える見込み */}
-      <Card className="flex flex-col gap-2.5">
-        <CardTitle right={<span className="lbl">利回り {data.expectedReturn}%（FIREの設定）</span>}>増える見込み</CardTitle>
-        <div className="grid grid-cols-3 gap-2">
-          {[1, 5, 10].map((y) => {
-            const p = projection[y * 12];
-            return (
-              <div key={y} className="flex flex-col gap-0.5 rounded-xl border border-line bg-panel p-2.5">
-                <span className="lbl">{y}年後</span>
-                <span className="text-[17px] font-bold leading-tight">{man(p.total)}</span>
-                <span className="text-[11px] text-accent">うち増えた分 {man(p.inv - p.cost)}</span>
-              </div>
-            );
-          })}
-        </div>
-        <LineChart
-          xCount={projection.length}
-          height={150}
-          series={[
-            { values: projection.map((p) => p.total), color: "#1F5F8B", width: 2.4, area: true },
-            { values: projection.map((p) => p.cost + (p.total - p.inv)), color: "#8A8D93", width: 1.5, dash: "4 3" },
-          ]}
-          ariaLabel={`この先${PROJECTION_YEARS}年の金融資産の見込み`}
-        />
-        <YearAxis years={PROJECTION_YEARS} startYear={data.year} />
-        <Legend
-          items={[
-            { label: "金融資産（見込み）", swatch: <span className="h-[3px] w-3.5 bg-accent" /> },
-            { label: "入れたお金（元本＋原資）", swatch: <span className="w-3.5 border-t-[1.5px] border-dashed border-band" /> },
-          ]}
-        />
-        <p className="text-[11px] text-sub">
-          毎月の追加は貯蓄（投信）の配分 {yen(data.monthlyInflow)}（直近6か月の中央値）。原資がなくなったら、その分だけ積み立てる計算です。
-        </p>
-      </Card>
-
-      {/* これまでの推移 */}
-      <Card className="flex flex-col gap-2.5">
-        <CardTitle>これまでの推移（{data.history.length}か月）</CardTitle>
-        <LineChart
-          xCount={data.history.length}
-          height={140}
-          series={[
-            { values: data.history.map((h) => h.pool + h.invested), color: "#1F5F8B", width: 2.4, endDot: true },
-            { values: data.history.map((h) => h.invested), color: "#8FB8D8", width: 2 },
-            { values: data.history.map((h) => h.cost), color: "#8A8D93", width: 1.5, dash: "4 3" },
-          ]}
-          ariaLabel="金融資産・運用中の評価額・元本の推移"
-        />
-        <MonthAxis yms={data.history.map((h) => h.ym)} />
-        <Legend
-          items={[
-            { label: "金融資産", swatch: <span className="h-[3px] w-3.5 bg-accent" /> },
-            { label: "運用中（評価額）", swatch: <span className="h-[3px] w-3.5 bg-invest" /> },
-            { label: "運用中（元本）", swatch: <span className="w-3.5 border-t-[1.5px] border-dashed border-band" /> },
-          ]}
-        />
-      </Card>
+      <HistoryCard data={data} />
     </>
   );
 }
 
-function SavingsCard({ data, reload }: { data: InvestData; reload: () => Promise<void> }) {
-  const prev = data.savings.prevYear;
-  const [saving, setSaving] = useState(false);
-
-  async function mark(movedYear: number | null) {
-    setSaving(true);
-    try {
-      await fetch("/api/invest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ movedYear }),
-      });
-      await reload();
-    } finally {
-      setSaving(false);
-    }
-  }
+function HistoryCard({ data }: { data: InvestData }) {
+  const h = data.history;
+  const [sel, setSel] = useState<number | null>(null);
+  if (h.length === 0) return null;
+  const i = sel ?? h.length - 1;
+  const cur = h[i];
+  const before = i > 0 ? h[i - 1] : null;
+  const total = (x: (typeof h)[number]) => x.pool + x.invested;
+  const diff = (a: number, b: number | null) =>
+    b === null ? null : (
+      <span className={`ml-1.5 text-[11px] font-bold ${a - b >= 0 ? "text-accent" : "text-over"}`}>
+        {a - b >= 0 ? "+" : "−"}
+        {num(Math.abs(a - b))}
+      </span>
+    );
 
   return (
     <Card className="flex flex-col gap-2.5">
-      <CardTitle>貯蓄（投信）の振替</CardTitle>
-      <p className="-mt-1 text-[12px] text-sub">
-        1年分を予算に積み上げ、年明けにゆうちょ → ゆうちょ(投資用)へ移す。予算のリセット（1月のマイナスの配分）は手で入れる。
-      </p>
-      {prev && (
-        <div
-          className={`flex items-center justify-between gap-2 rounded-[10px] px-3 py-2.5 ${prev.done ? "bg-accent-soft" : "bg-over-soft"}`}
-        >
-          <div className="min-w-0">
-            <div className="text-[13px] font-bold">
-              {prev.year}年分 {yen(prev.amount)}
-            </div>
-            <div className="text-[11px] text-sub">
-              {prev.done ? "ゆうちょ(投資用)へ移し済み" : "まだ移していません。移したら「移した」を押してください"}
-            </div>
-          </div>
-          {prev.done ? (
-            <button
-              type="button"
-              className="flex h-11 shrink-0 items-center gap-1 px-1 text-[13px] font-bold text-accent"
-              onClick={() => mark(prev.year - 1)}
-              disabled={saving}
-              aria-label={`${prev.year}年分を未に戻す`}
-            >
-              <CheckIcon size={16} />済
-            </button>
-          ) : (
-            <button type="button" className="btn-small shrink-0" onClick={() => mark(prev.year)} disabled={saving}>
-              {saving ? "記録中…" : "移した"}
-            </button>
-          )}
-        </div>
-      )}
-      <div className="flex items-center justify-between gap-2 rounded-[10px] bg-panel px-3 py-2.5">
-        <div className="min-w-0">
-          <div className="text-[13px] font-bold">
-            {data.year}年分 {yen(data.savings.thisYear)}
-            {data.savings.thisYearUpTo && data.savings.thisYearUpTo < 12 && (
-              <span className="font-normal text-sub">（{data.savings.thisYearUpTo}月まで）</span>
-            )}
-          </div>
-          <div className="text-[11px] text-sub">{data.year + 1}年1月にリセットして、ゆうちょ(投資用)へ移す</div>
-        </div>
-        <span className="shrink-0 text-[13px] text-sub">積み上げ中</span>
-      </div>
-    </Card>
-  );
-}
-
-function YearAxis({ years, startYear }: { years: number; startYear: number }) {
-  const marks = [0, 2, 4, 6, 8, 10].filter((y) => y <= years);
-  return (
-    <div className="relative h-4 text-[11px] text-sub">
-      {marks.map((y) => (
-        <span
-          key={y}
-          className="absolute -translate-x-1/2 whitespace-nowrap first:translate-x-0 last:-translate-x-full"
-          style={{ left: `calc(4px + (100% - 8px) * ${y / years})` }}
-        >
-          {y === 0 ? "いま" : `${startYear + y}`}
+      <CardTitle>これまでの推移</CardTitle>
+      <div className="flex flex-col gap-1 rounded-xl border border-line bg-panel p-3">
+        <span className="lbl">{ymText(cur.ym)}末の金融資産</span>
+        <span className="text-[22px] font-bold leading-tight">
+          {yen(total(cur))}
+          {diff(total(cur), before && total(before))}
         </span>
-      ))}
-    </div>
-  );
-}
-
-function MonthAxis({ yms }: { yms: number[] }) {
-  const n = yms.length;
-  return (
-    <div className="relative h-8 text-[11px] text-sub">
-      {yms.map((ym, i) => {
-        const m = ym % 100;
-        if (!(m === 1 || (m - 1) % 3 === 0)) return null;
-        return (
-          <span
-            key={ym}
-            className="absolute -translate-x-1/2 whitespace-nowrap text-center leading-tight"
-            style={{ left: `calc(4px + (100% - 8px) * ${n <= 1 ? 0 : i / (n - 1)})` }}
-          >
-            {m}
-            {m === 1 && <span className="block font-bold text-ink2">{Math.floor(ym / 100)}</span>}
+        <div className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 border-t border-line pt-1.5 text-[13px]">
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-accent" />運用中（評価額）
           </span>
-        );
-      })}
-    </div>
+          <span className="text-right font-bold">
+            {yen(cur.invested)}
+            {diff(cur.invested, before && before.invested)}
+          </span>
+          <span className="pl-4 text-sub">うち元本 / 含み益</span>
+          <span className="text-right text-sub">
+            {num(cur.cost)} / <span className={cur.invested - cur.cost >= 0 ? "text-accent" : "text-over"}>{cur.invested - cur.cost >= 0 ? "+" : "−"}{num(Math.abs(cur.invested - cur.cost))}</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-sm bg-accent-line" />原資
+          </span>
+          <span className="text-right font-bold">
+            {yen(cur.pool)}
+            {diff(cur.pool, before && before.pool)}
+          </span>
+        </div>
+      </div>
+      <BarChart
+        values={h.map(total)}
+        highlight={h.map((x) => x.invested)}
+        height={150}
+        selected={i}
+        onSelect={setSel}
+        pointLabels={h.map((x) => ymText(x.ym))}
+        ariaLabel="月末の金融資産。濃い部分が運用中、薄い部分が原資。棒をタップでその月の金額を表示"
+      />
+      <BarAxis months={h.map((x) => ({ year: Math.floor(x.ym / 100), month: x.ym % 100 }))} />
+      <span className="lbl -mt-1">棒をタップするとその月の金額を表示</span>
+    </Card>
   );
 }

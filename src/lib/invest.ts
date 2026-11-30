@@ -2,7 +2,7 @@
  * 投資の画面の集計。
  * 原資（まだ運用していないお金）: ゆうちょ(投資用)・SBI証券
  * 運用中: 投資信託/SBI・iDeCo（評価額は手入力。入力した月より後の積立は元本のまま足す）
- * 原資への追加: 予算「貯蓄（投信）」に1年間積み上げ、年明けにゆうちょ(投資用)へ移す（リセットは手動）
+ * 原資への追加: 予算「貯蓄（投信）」に1年間積み上げ、年明けにゆうちょ(投資用)へ移す（リセットも振替も手動）
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -32,7 +32,7 @@ export async function getInvestData() {
   if (!latest) return null;
   const nowYm = ymKey(latest.year, latest.month);
 
-  const [snapRows, valRows, contribRows, budgetRows, settingsRows] = await Promise.all([
+  const [snapRows, valRows, contribRows, budgetRows] = await Promise.all([
     q(sql`
       SELECT asset_name, (year * 100 + month) AS ym, closing_balance FROM asset_snapshots
       WHERE asset_name IN (${sql.join(POOL_ASSETS.map((a) => sql`${a}`), sql`, `)})
@@ -45,10 +45,10 @@ export async function getInvestData() {
       GROUP BY asset_name, ym
     `),
     q(sql`
-      SELECT year, month, (year * 100 + month) AS ym, allocation, total_budget FROM budgets
+      SELECT year, month, (year * 100 + month) AS ym, total_budget FROM budgets
       WHERE category_name = ${POOL_BUDGET_CATEGORY} ORDER BY ym
     `),
-    q(sql`SELECT expected_return_rate, savings_moved_year FROM fire_settings WHERE id = 1`),
+    
   ]);
 
   // 月の並び（過去 HISTORY_MONTHS か月）
@@ -106,24 +106,10 @@ export async function getInvestData() {
   const monthlyFund = Math.round(median(recent.map((ym) => contrib("投資信託/SBI", ym))));
   const monthlyIdeco = Math.round(median(recent.map((ym) => contrib("iDeCo", ym))));
 
-  // 貯蓄（投信）: 今年の積み上げ（予算を保存済みの最後の月まで）と、前年の分を移したか
-  // 確定している予算だけ: データのある月（いまの月）まで。先の月に保存済みの予算は含めない
+  // 貯蓄（投信）の今年の積み上げ。確定している予算だけ（データのある月まで。先の月に保存済みの予算は含めない）
   const yearRows = budgetRows.filter((r) => Number(r.year) === latest.year && Number(r.ym) <= nowYm);
   const lastThisYear = yearRows[yearRows.length - 1];
-  const prevDec = budgetRows.find((r) => Number(r.year) === latest.year - 1 && Number(r.month) === 12);
-  const prevTotal = prevDec ? Number(prevDec.total_budget) : 0;
-  // 今年1〜12月の配分のうち、前年分を打ち消すマイナスの配分を除いた額（＝今年の積み上げ）
   const thisYearTotal = lastThisYear ? Number(lastThisYear.total_budget) : 0;
-  const monthlyInflow = Math.round(
-    median(budgetRows.filter((r) => recent.includes(Number(r.ym))).map((r) => Math.max(0, Number(r.allocation))))
-  );
-
-  // 前年分を移したかは、画面の「移した」ボタンで記録する（CSV にはゆうちょ間の振替が入らないため）
-  const movedYear = settingsRows[0]?.savings_moved_year === null || settingsRows[0]?.savings_moved_year === undefined
-    ? null
-    : Number(settingsRows[0].savings_moved_year);
-  const prevYearTransfer =
-    prevTotal > 0 ? { year: latest.year - 1, amount: prevTotal, done: movedYear !== null && movedYear >= latest.year - 1 } : null;
 
   return {
     latestDate: latest.date,
@@ -134,12 +120,9 @@ export async function getInvestData() {
     history,
     monthlyFund,
     monthlyIdeco,
-    monthlyInflow,
-    expectedReturn: Number(settingsRows[0]?.expected_return_rate ?? 400) / 100,
     savings: {
       thisYear: thisYearTotal,
       thisYearUpTo: lastThisYear ? Number(lastThisYear.month) : null,
-      prevYear: prevYearTransfer,
     },
   };
 }
