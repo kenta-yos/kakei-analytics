@@ -414,68 +414,57 @@ function GainCard({ data, reload }: { data: InvestData; reload: () => Promise<vo
 function CushionChart({ value, cost, realized }: { value: number; cost: number; realized: number }) {
   const max = Math.max(value, cost) || 1;
   const breakEven = Math.max(0, cost - Math.max(0, realized));
-  const pos = (v: number) => `${(Math.min(max, Math.max(0, v)) / max) * 100}%`;
+  const pos = (v: number) => (Math.min(max, Math.max(0, v)) / max) * 100;
   const pct = (v: number) => `${(((v - value) / value) * 100).toFixed(0)}%`;
   const gain = value - cost;
-  const zones = [
-    ...(gain > 0 ? [{ color: "#1F5F8B", name: "含み益", amount: gain, note: `元本まで ${pct(cost)}` }] : []),
-    ...(realized > 0
-      ? [{ color: "#E3A548", name: "過去の確定益を食う", amount: Math.min(realized, cost), note: `通算ゼロまで ${pct(breakEven)}` }]
-      : []),
-    ...(breakEven > 0 ? [{ color: "#D9D7D1", name: "ここより下は通算マイナス", amount: null as number | null, note: "" }] : []),
-  ];
   const ticks = [
-    { v: cost, label: "元本", sub: yen(cost) },
-    ...(realized > 0 && breakEven > 0 ? [{ v: breakEven, label: "通算ゼロ", sub: yen(breakEven) }] : []),
+    { v: cost, label: "元本", amount: cost },
+    ...(realized > 0 && breakEven > 0 ? [{ v: breakEven, label: "通算ゼロ", amount: breakEven }] : []),
+  ];
+  const nowPos = pos(value);
+  const legend = [
+    ...(gain > 0 ? [{ color: "#1F5F8B", name: "含み益" }] : []),
+    ...(realized > 0 ? [{ color: "#E3A548", name: "確定益" }] : []),
+    ...(breakEven > 0 ? [{ color: "#D9D7D1", name: "通算マイナス" }] : []),
   ];
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[12px] font-bold">投信・iDeCo が下がったら</span>
-        <span className="text-[12px] text-sub">
-          いま <b className="text-[14px] text-ink">{yen(value)}</b>
-        </span>
-      </div>
-      <div className="relative pb-9">
+      <span className="text-[12px] font-bold">投信・iDeCo が下がったら</span>
+      <div className="relative pb-12 pt-10">
+        {/* いまの評価額 */}
+        <div
+          className={`absolute top-0 flex flex-col ${nowPos > 85 ? "-translate-x-full items-end" : "-translate-x-1/2 items-center"}`}
+          style={{ left: `${nowPos}%` }}
+        >
+          <span className="whitespace-nowrap text-[11px] font-bold leading-tight">いま</span>
+          <span className="whitespace-nowrap text-[13px] font-bold leading-tight">{yen(value)}</span>
+        </div>
+        <span className="absolute top-8 h-12 w-[2px] -translate-x-1/2 bg-ink" style={{ left: `calc(${nowPos}% - ${nowPos > 99 ? 1 : 0}px)` }} />
         <div className="relative h-8 w-full overflow-hidden rounded-lg bg-[#D9D7D1]">
-          {/* 確定益のぶん（通算ゼロ〜元本） */}
           {realized > 0 && (
-            <span className="absolute inset-y-0" style={{ left: pos(breakEven), width: `calc(${pos(cost)} - ${pos(breakEven)})`, background: "#E3A548" }} />
+            <span className="absolute inset-y-0" style={{ left: `${pos(breakEven)}%`, width: `${pos(cost) - pos(breakEven)}%`, background: "#E3A548" }} />
           )}
-          {/* 含み益のぶん（元本〜いま） */}
-          {gain > 0 && <span className="absolute inset-y-0 bg-accent" style={{ left: pos(cost), right: 0 }} />}
-          {/* 含み損のとき: いまより右（もう失った分）は薄く */}
-          {gain < 0 && <span className="absolute inset-y-0 bg-white/60" style={{ left: pos(value), right: 0 }} />}
-          {gain < 0 && <span className="absolute inset-y-0 w-[2px] bg-ink" style={{ left: pos(value) }} />}
+          {gain > 0 && <span className="absolute inset-y-0 bg-accent" style={{ left: `${pos(cost)}%`, right: 0 }} />}
+          {gain < 0 && <span className="absolute inset-y-0 bg-white/60" style={{ left: `${nowPos}%`, right: 0 }} />}
         </div>
         {ticks.map((t) => (
-          <div key={t.label} className="absolute top-0 flex -translate-x-1/2 flex-col items-center" style={{ left: pos(t.v) }}>
-            <span className="h-10 w-[2px] bg-ink" />
-            <span className="whitespace-nowrap text-[11px] font-bold leading-tight">{t.label}</span>
-            <span className="whitespace-nowrap text-[10px] leading-tight text-sub">{t.sub}</span>
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-col gap-1">
-        {zones.map((z) => (
-          <div key={z.name} className="flex items-center justify-between gap-2 text-[12px]">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: z.color }} />
-              <span className="truncate">{z.name}</span>
-              {z.amount !== null && <b className="shrink-0">{yen(z.amount)}</b>}
+          <div key={t.label} className="absolute top-10 flex -translate-x-1/2 flex-col items-center" style={{ left: `${pos(t.v)}%` }}>
+            <span className="h-10 w-px border-l border-dashed border-ink2" />
+            <span className="whitespace-nowrap text-[11px] font-bold leading-tight">
+              {t.label} <span className="text-over">{pct(t.v)}</span>
             </span>
-            {z.note && <span className="shrink-0 text-[11px] font-bold text-ink2">{z.note}</span>}
+            <span className="whitespace-nowrap text-[10px] leading-tight text-sub">{yen(t.amount)}</span>
           </div>
         ))}
       </div>
-      {breakEven > 0 && realized > 0 && (
-        <div className="rounded-[8px] bg-over-soft px-2.5 py-1.5 text-[12px] font-bold text-over">
-          いまから {pct(breakEven).replace("-", "")} 下がるまでは通算プラス
-        </div>
-      )}
-      {breakEven <= 0 && (
-        <div className="rounded-[8px] bg-accent-soft px-2.5 py-1.5 text-[12px] font-bold text-accent">運用中がゼロになっても通算プラス</div>
-      )}
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-sub">
+        {legend.map((l) => (
+          <span key={l.name} className="flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-sm" style={{ background: l.color }} />
+            {l.name}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
