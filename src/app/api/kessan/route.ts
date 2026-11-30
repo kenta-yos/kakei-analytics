@@ -11,6 +11,7 @@ import {
   getLatestValuationMonth,
   getMonthlyPL,
   getMonthlyPLByCategory,
+  getValuationStartByMonth,
   INVESTMENT_ACCOUNTS,
 } from "@/lib/finance";
 import { ymKey } from "@/lib/format";
@@ -72,12 +73,13 @@ export async function GET(req: NextRequest) {
     const latest = await getLatestData();
     if (!latest) return NextResponse.json({ data: { periods: [] } });
 
-    const [pl, plByCategory, assets, gains, valuation] = await Promise.all([
+    const [pl, plByCategory, assets, gains, valuation, valStarts] = await Promise.all([
       getMonthlyPL(),
       getMonthlyPLByCategory(),
       getAssetSeries(),
       getInvestmentGainByMonth(),
       getLatestValuationMonth(),
+      getValuationStartByMonth(),
     ]);
     const valuationYm = valuation ? ymKey(valuation.year, valuation.month) : 0;
     const firstYear = pl[0]?.year ?? latest.year;
@@ -108,6 +110,11 @@ export async function GET(req: NextRequest) {
         Object.entries(g).forEach(([name, v]) => (gainByAsset[name] = (gainByAsset[name] ?? 0) + v));
       });
       const investGain = Object.values(gainByAsset).reduce((s, v) => s + v, 0);
+      // 評価額の記録を始めた月の、それまでの含み益
+      let valuationStart = 0;
+      valStarts.forEach((v, k) => {
+        if (k >= p.startYm && k <= p.endYm) valuationStart += v;
+      });
       const investItems = INVESTED_ASSETS.map((name) => ({ name, value: gainByAsset[name] ?? 0 }));
 
       // 家計の収支: 影響の大きいカテゴリ（収入はプラス、支出はマイナス）の上位
@@ -168,7 +175,8 @@ export async function GET(req: NextRequest) {
         total: operating + investGain,
         netAssets,
         change,
-        other: change === null ? null : change - operating - investGain,
+        valuationStart: change === null ? 0 : valuationStart,
+        other: change === null ? null : change - operating - investGain - valuationStart,
         breakdown,
       };
     });

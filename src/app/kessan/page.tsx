@@ -22,6 +22,7 @@ type Period = {
   total: number;
   netAssets: number | null;
   change: number | null;
+  valuationStart: number;
   other: number | null;
   breakdown: { type: string; label: string; value: number; change: number; own: number; accounts: { name: string; value: number; change: number }[] }[];
 };
@@ -153,9 +154,13 @@ export default function KessanPage() {
                   items={[
                     { name: "家計の収支", value: p.operating, color: "#1F5F8B" },
                     { name: "投資の運用損益", value: p.investGain, color: "#8FB8D8" },
+                    ...(p.valuationStart ? [{ name: "評価額の記録開始", value: p.valuationStart, color: "#D9C7A0" }] : []),
                     ...(p.other ? [{ name: "その他の調整", value: p.other, color: "#B9BBBF" }] : []),
                   ]}
                 />
+                {!!p.valuationStart && (
+                  <p className="text-[11px] leading-relaxed text-sub">評価額の記録開始＝記録を始める前に貯まっていた含み益（それまで元本のまま記録していた分）</p>
+                )}
                 {!!p.other && <p className="text-[11px] leading-relaxed text-sub">その他の調整＝評価額の未入力や口座残高の補正など</p>}
               </div>
             )}

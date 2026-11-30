@@ -233,6 +233,42 @@ export async function getInvestmentGainByMonth() {
   return gains;
 }
 
+/**
+ * 評価額の記録を始めた月の、残高の切り替わり分（それまでの含み益）。
+ * その月は前月の評価額がなく運用損益を計算できないので、
+ * 「評価額 − 前月末の残高（元本のまま） − 当月の積立」を別に出す。返り値は ym → 金額
+ */
+export async function getValuationStartByMonth() {
+  const assetNames = sql.join(Object.values(PRODUCT_TO_ASSET).map((a) => sql`${a}`), sql`, `);
+  const [vals, snaps, contribs] = await Promise.all([
+    rows(sql`
+      SELECT DISTINCT ON (product_name) product_name, (year * 100 + month) AS ym, market_value
+      FROM investment_valuations ORDER BY product_name, year, month
+    `),
+    rows(sql`SELECT asset_name, (year * 100 + month) AS ym, closing_balance FROM asset_snapshots WHERE asset_name IN (${assetNames})`),
+    rows(sql`
+      SELECT asset_name, (year * 100 + month) AS ym, sum(income_amount) AS amount FROM transactions
+      WHERE category = '振替' AND asset_name IN (${assetNames}) AND income_amount > 0
+        AND coalesce(memo, '') <> '__initial_cost__' -- 記録開始時の元本（前月末の残高と同じもの）は積立に含めない
+      GROUP BY asset_name, ym
+    `),
+  ]);
+  const out = new Map<number, number>();
+  vals.forEach((v) => {
+    const asset = PRODUCT_TO_ASSET[String(v.product_name)];
+    if (!asset) return;
+    const ym = Number(v.ym);
+    // 前月末以前で最新の残高（なければ 0）
+    const prev = snaps
+      .filter((r) => r.asset_name === asset && Number(r.ym) < ym)
+      .sort((x, y) => Number(y.ym) - Number(x.ym))[0];
+    const c = Number(contribs.find((r) => r.asset_name === asset && Number(r.ym) === ym)?.amount ?? 0);
+    const amount = Number(v.market_value) - Number(prev?.closing_balance ?? 0) - c;
+    out.set(ym, (out.get(ym) ?? 0) + amount);
+  });
+  return out;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 支出分析
 // ─────────────────────────────────────────────────────────────────────────────
