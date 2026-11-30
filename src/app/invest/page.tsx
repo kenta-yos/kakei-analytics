@@ -409,12 +409,13 @@ function GainCard({ data, reload }: { data: InvestData; reload: () => Promise<vo
 
 /**
  * いまの評価額を1本の棒にして、下がったときに何が減っていくかを示す。
- *   右から: 含み益（元本まで）→ 過去の確定益（通算ゼロまで）→ 通算マイナス
+ *   左（いま）から: 含み益（元本まで）→ 過去の確定益（通算ゼロまで）→ 通算マイナス。右へ行くほど下がる
  */
 function CushionChart({ value, cost, realized }: { value: number; cost: number; realized: number }) {
   const max = Math.max(value, cost) || 1;
   const breakEven = Math.max(0, cost - Math.max(0, realized));
-  const pos = (v: number) => (Math.min(max, Math.max(0, v)) / max) * 100;
+  // 左端が最大（いま）、右端が 0
+  const pos = (v: number) => 100 - (Math.min(max, Math.max(0, v)) / max) * 100;
   const pct = (v: number) => `${(((v - value) / value) * 100).toFixed(0)}%`;
   const gain = value - cost;
   const ticks = [
@@ -433,19 +434,19 @@ function CushionChart({ value, cost, realized }: { value: number; cost: number; 
       <div className="relative pb-12 pt-10">
         {/* いまの評価額 */}
         <div
-          className={`absolute top-0 flex flex-col ${nowPos > 85 ? "-translate-x-full items-end" : "-translate-x-1/2 items-center"}`}
+          className={`absolute top-0 flex flex-col ${nowPos < 15 ? "items-start" : "-translate-x-1/2 items-center"}`}
           style={{ left: `${nowPos}%` }}
         >
           <span className="whitespace-nowrap text-[11px] font-bold leading-tight">いま</span>
           <span className="whitespace-nowrap text-[13px] font-bold leading-tight">{yen(value)}</span>
         </div>
-        <span className="absolute top-8 h-12 w-[2px] -translate-x-1/2 bg-ink" style={{ left: `calc(${nowPos}% - ${nowPos > 99 ? 1 : 0}px)` }} />
+        <span className="absolute top-8 h-12 w-[2px] -translate-x-1/2 bg-ink" style={{ left: `calc(${nowPos}% + ${nowPos < 1 ? 1 : 0}px)` }} />
         <div className="relative h-8 w-full overflow-hidden rounded-lg bg-[#D9D7D1]">
           {realized > 0 && (
-            <span className="absolute inset-y-0" style={{ left: `${pos(breakEven)}%`, width: `${pos(cost) - pos(breakEven)}%`, background: "#E3A548" }} />
+            <span className="absolute inset-y-0" style={{ left: `${pos(cost)}%`, width: `${pos(breakEven) - pos(cost)}%`, background: "#E3A548" }} />
           )}
-          {gain > 0 && <span className="absolute inset-y-0 bg-accent" style={{ left: `${pos(cost)}%`, right: 0 }} />}
-          {gain < 0 && <span className="absolute inset-y-0 bg-white/60" style={{ left: `${nowPos}%`, right: 0 }} />}
+          {gain > 0 && <span className="absolute inset-y-0 bg-accent" style={{ left: 0, width: `${pos(cost)}%` }} />}
+          {gain < 0 && <span className="absolute inset-y-0 bg-white/60" style={{ left: 0, width: `${nowPos}%` }} />}
         </div>
         {ticks.map((t) => (
           <div key={t.label} className="absolute top-10 flex -translate-x-1/2 flex-col items-center" style={{ left: `${pos(t.v)}%` }}>
