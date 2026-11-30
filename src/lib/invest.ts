@@ -107,7 +107,8 @@ export async function getInvestData() {
   const monthlyIdeco = Math.round(median(recent.map((ym) => contrib("iDeCo", ym))));
 
   // 貯蓄（投信）: 今年の積み上げ（予算を保存済みの最後の月まで）と、前年の分を移したか
-  const yearRows = budgetRows.filter((r) => Number(r.year) === latest.year);
+  // 確定している予算だけ: データのある月（いまの月）まで。先の月に保存済みの予算は含めない
+  const yearRows = budgetRows.filter((r) => Number(r.year) === latest.year && Number(r.ym) <= nowYm);
   const lastThisYear = yearRows[yearRows.length - 1];
   const prevDec = budgetRows.find((r) => Number(r.year) === latest.year - 1 && Number(r.month) === 12);
   const prevTotal = prevDec ? Number(prevDec.total_budget) : 0;
