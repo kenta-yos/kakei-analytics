@@ -90,43 +90,6 @@ export const budgets = pgTable(
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 月次収入割り当てテーブル（前月収入を今月予算に割り振るときの管理）
-// ─────────────────────────────────────────────────────────────────────────────
-export const monthlyIncomeAllocations = pgTable(
-  "monthly_income_allocations",
-  {
-    id: serial("id").primaryKey(),
-    year: integer("year").notNull(),
-    month: integer("month").notNull(),
-    totalIncome: integer("total_income").notNull().default(0), // その月の実収入合計
-    totalAllocated: integer("total_allocated").notNull().default(0), // 予算に割り当てた合計
-    notes: text("notes"),
-    updatedAt: timestamp("updated_at").notNull().defaultNow(),
-  },
-  (t) => ({
-    uniq: unique("mia_uniq").on(t.year, t.month),
-  })
-);
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Gemini API 日次利用カウンター
-// ─────────────────────────────────────────────────────────────────────────────
-export const geminiUsage = pgTable(
-  "gemini_usage",
-  {
-    id: serial("id").primaryKey(),
-    date: date("date").notNull(), // YYYY-MM-DD
-    count: integer("count").notNull().default(0),
-    updatedAt: timestamp("updated_at").notNull().defaultNow(),
-  },
-  (t) => ({
-    uniq: unique("gemini_usage_date_uniq").on(t.date),
-  })
-);
-
-export type GeminiUsage = typeof geminiUsage.$inferSelect;
-
-// ─────────────────────────────────────────────────────────────────────────────
 // 標準予算テーブル（カテゴリ別デフォルト予算）
 // ─────────────────────────────────────────────────────────────────────────────
 export const standardBudgets = pgTable("standard_budgets", {
@@ -197,31 +160,14 @@ export const fireSettings = pgTable("fire_settings", {
   inflationReviewedOn: date("inflation_reviewed_on"), // 前提条件（インフレ率など）を最後に見直した日
   endAge: integer("end_age").notNull().default(95), // 何歳まで資産で暮らせればいいか
   retirementIncome: integer("retirement_income").notNull().default(0), // リタイア後の年金以外の月収入（副収入など）
-  pensionMonthly: integer("pension_monthly").notNull().default(0), // 未使用（定期便の値から計算するようにしたため）
   pensionBasicAnnual: integer("pension_basic_annual").notNull().default(0), // ねんきん定期便: 老齢基礎年金（これまでの加入実績）
   pensionMonths: integer("pension_months").notNull().default(0), // ねんきん定期便: 年金加入期間の合計（月）
   pensionKoseiAnnual: integer("pension_kosei_annual").notNull().default(0), // ねんきん定期便: 老齢厚生年金（これまでの加入実績）
   pensionSalary: integer("pension_salary").notNull().default(0), // ねんきん定期便: 直近の標準報酬月額
   pensionStartAge: integer("pension_start_age").notNull().default(65), // 年金の受給開始年齢
   targetRetireAge: integer("target_retire_age").notNull().default(50), // 逆算: 何歳でリタイアしたいか
-  savingsMovedYear: integer("savings_moved_year"), // 貯蓄（投信）を何年分までゆうちょ(投資用)へ移したか
   updatedAt: timestamp("updated_at").defaultNow(),
 });
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 決算レポート 定性分析テーブル（Gemini生成・年次/四半期ごとに永続保存）
-// ─────────────────────────────────────────────────────────────────────────────
-export const reportAnalyses = pgTable("report_analyses", {
-  id: serial("id").primaryKey(),
-  year: integer("year").notNull(),
-  reportType: varchar("report_type", { length: 20 }).notNull(), // 'annual' | 'quarterly'
-  analysis: text("analysis").notNull(),
-  createdAt: timestamp("created_at").defaultNow(),
-}, (t) => [
-  unique("report_analyses_uniq").on(t.year, t.reportType),
-]);
-
-export type ReportAnalysis = typeof reportAnalyses.$inferSelect;
 
 export type InvestmentValuation = typeof investmentValuations.$inferSelect;
 export type NewInvestmentValuation = typeof investmentValuations.$inferInsert;
@@ -240,4 +186,3 @@ export type AssetSnapshot = typeof assetSnapshots.$inferSelect;
 export type NewAssetSnapshot = typeof assetSnapshots.$inferInsert;
 export type Budget = typeof budgets.$inferSelect;
 export type NewBudget = typeof budgets.$inferInsert;
-export type MonthlyIncomeAllocation = typeof monthlyIncomeAllocations.$inferSelect;
