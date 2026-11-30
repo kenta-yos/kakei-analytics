@@ -52,8 +52,12 @@ export function PageTitle({ kicker, title, right }: { kicker: string; title: Rea
   );
 }
 
-export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <section className={`card p-4 ${className}`}>{children}</section>;
+export function Card({ children, className = "", id }: { children: React.ReactNode; className?: string; id?: string }) {
+  return (
+    <section id={id} className={`card p-4 ${className}`}>
+      {children}
+    </section>
+  );
 }
 
 export function CardTitle({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {

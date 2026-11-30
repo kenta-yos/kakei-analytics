@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import BarChart, { TICK_GUTTER } from "@/components/charts/BarChart";
-import { Card, CardTitle, ErrorBox, Legend, Loading, Page, PageTitle, Segmented, useApi } from "@/components/ui/kit";
+import { Card, ErrorBox, Legend, Loading, Page, PageTitle, Segmented, useApi } from "@/components/ui/kit";
 import { ChevronDown } from "@/components/ui/icons";
 import { signed, yen } from "@/lib/format";
 
@@ -60,37 +60,39 @@ export default function KessanPage() {
 
       {p && (
         <>
-          <Card className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between">
-              <h2 className="text-sm font-bold">純資産（BS）</h2>
-              <span className="lbl">
-                {p.label}
-                {p.partial ? "（途中）" : ""}末
+          <Overview p={p} />
+          {p.valuationMissing && (
+            <div className="card flex items-center justify-between gap-3 border-over-fill bg-over-soft p-4 text-[13px] leading-relaxed text-ink2">
+              <span>
+                {p.label}の投資の評価額が未入力です。投資の残高は
+                {data?.latestValuation ? `${data.latestValuation.month}月末` : "前回"}
+                の値のままで、運用損益も入っていません。
               </span>
+              <Link href="/valuation" className="btn-small shrink-0">
+                入力する
+              </Link>
             </div>
+          )}
+
+          <Card id="bs" className="flex scroll-mt-4 flex-col gap-3">
+            <SectionHead tag="BS" title="資産" sub="月末にいくら持っているか" right={`${p.label}${p.partial ? "（途中）" : ""}末`} />
             <div className="flex flex-wrap items-baseline gap-x-2.5">
               <span className="text-[30px] font-bold">{p.netAssets === null ? "—" : yen(p.netAssets)}</span>
               {p.change !== null && (
                 <span className={`text-sm font-bold ${p.change >= 0 ? "text-accent" : "text-over"}`}>{signed(p.change)}</span>
               )}
             </div>
-            <Legend
-              items={[
-                { label: "投資関連資産", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-accent" /> },
-                { label: "生活資金", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-[#C9DBEA]" /> },
-              ]}
-            />
             <div>
               <BarChart
                 values={periods.map((x) => x.netAssets ?? 0)}
-                highlight={periods.map((x) => x.breakdown.find((b) => b.type === "invest")?.value ?? 0)}
+                yMin={Math.min(...periods.map((x) => x.netAssets ?? Infinity)) * 0.97}
                 height={150}
                 selected={idx}
                 onSelect={setSel}
                 outlineSelected
-                tickFormat={(v) => (v === 0 ? "0" : `${Math.round(v / 10000).toLocaleString("ja-JP")}万`)}
+                tickFormat={(v) => `${Math.round(v / 10000).toLocaleString("ja-JP")}万`}
                 pointLabels={periods.map((x) => x.label)}
-                ariaLabel={`純資産の推移（投資関連資産と生活資金の積み上げ）。${periods[0]?.label}から${periods[periods.length - 1]?.label}まで`}
+                ariaLabel={`純資産の推移。${periods[0]?.label}から${periods[periods.length - 1]?.label}まで`}
               />
               <div
                 className="mt-1 grid"
@@ -103,6 +105,7 @@ export default function KessanPage() {
                 ))}
               </div>
             </div>
+            <RatioBar breakdown={p.breakdown} />
             <div className="flex flex-col border-t border-line2">
               {p.breakdown.map((b) => {
                 const isOpen = openGroup === b.type;
@@ -141,39 +144,25 @@ export default function KessanPage() {
                 );
               })}
             </div>
+            {p.change !== null && (
+              <div className="flex flex-col gap-2.5 rounded-xl bg-panel p-3">
+                <div className="text-[12px] font-bold">
+                  {p.label}に{p.change >= 0 ? "増えた" : "減った"}理由
+                </div>
+                <Drivers
+                  items={[
+                    { name: "家計の収支", value: p.operating, color: "#1F5F8B" },
+                    { name: "投資の運用損益", value: p.investGain, color: "#8FB8D8" },
+                    ...(p.other ? [{ name: "その他の調整", value: p.other, color: "#B9BBBF" }] : []),
+                  ]}
+                />
+                {!!p.other && <p className="text-[11px] leading-relaxed text-sub">その他の調整＝評価額の未入力や口座残高の補正など</p>}
+              </div>
+            )}
           </Card>
 
-          {p.valuationMissing && (
-            <div className="card flex items-center justify-between gap-3 border-over-fill bg-over-soft p-4 text-[13px] leading-relaxed text-ink2">
-              <span>
-                {p.label}の投資の評価額が未入力です。投資の残高は
-                {data?.latestValuation ? `${data.latestValuation.month}月末` : "前回"}
-                の値のままで、運用損益も入っていません。
-              </span>
-              <Link href="/valuation" className="btn-small shrink-0">
-                入力する
-              </Link>
-            </div>
-          )}
-
-          {p.change !== null && (
-            <Card>
-              <CardTitle>
-                {p.label}に純資産が{p.change >= 0 ? "増えた" : "減った"}理由
-              </CardTitle>
-              <Drivers
-                items={[
-                  { name: "家計の収支", value: p.operating, color: "#1F5F8B" },
-                  { name: "投資の運用損益", value: p.investGain, color: "#8FB8D8" },
-                  { name: "その他の調整", value: p.other ?? 0, color: "#B9BBBF" },
-                ]}
-              />
-              <p className="lbl mt-3 leading-relaxed">その他の調整＝純資産の増減のうち、収支と運用損益で説明できない分（評価額の未入力、口座残高の補正など）</p>
-            </Card>
-          )}
-
-          <Card className="flex flex-col gap-3">
-            <CardTitle>損益の推移（PL）</CardTitle>
+          <Card id="pl" className="flex scroll-mt-4 flex-col gap-3">
+            <SectionHead tag="PL" title="損益" sub="その期間にいくら増えた・減ったか" right={p.label} />
             <Legend
               items={[
                 { label: "家計の収支", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-accent" /> },
@@ -389,6 +378,69 @@ function GroupSplit({ type, own, moved }: { type: string; own: number; moved: nu
           {it.label} <b className={it.tone}>{signed(it.value)}</b>
         </span>
       ))}
+    </div>
+  );
+}
+
+const TAG_STYLE: Record<string, string> = {
+  BS: "bg-accent text-white",
+  PL: "bg-[#C8661C] text-white",
+};
+
+/** BS・PL の見出し。左に大きな札を置いて、どちらの話かを一目でわかるようにする */
+function SectionHead({ tag, title, sub, right }: { tag: "BS" | "PL"; title: string; sub: string; right?: string }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className={`flex h-9 w-11 shrink-0 items-center justify-center rounded-lg text-[15px] font-bold tracking-wide ${TAG_STYLE[tag]}`}>{tag}</span>
+      <div className="min-w-0 flex-1 leading-tight">
+        <div className="text-[16px] font-bold">{title}</div>
+        <div className="text-[11px] text-sub">{sub}</div>
+      </div>
+      {right && <span className="lbl shrink-0">{right}</span>}
+    </div>
+  );
+}
+
+/** ページの先頭に、BS と PL の要点を並べる（押すとその場所へ） */
+function Overview({ p }: { p: Period }) {
+  const items = [
+    { tag: "BS" as const, href: "#bs", title: "資産", main: p.netAssets === null ? "—" : yen(p.netAssets), sub: p.change === null ? "" : `前期比 ${signed(p.change)}`, tone: "text-ink" },
+    { tag: "PL" as const, href: "#pl", title: "損益", main: signed(p.total), sub: `収支 ${signed(p.operating)}`, tone: p.total >= 0 ? "text-accent" : "text-over" },
+  ];
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {items.map((it) => (
+        <a key={it.tag} href={it.href} className="card flex flex-col gap-1 p-3">
+          <span className="flex items-center gap-1.5">
+            <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold ${TAG_STYLE[it.tag]}`}>{it.tag}</span>
+            <span className="text-[12px] font-bold">{it.title}</span>
+          </span>
+          <span className={`text-[18px] font-bold leading-tight ${it.tone}`}>{it.main}</span>
+          <span className="text-[11px] text-sub">{it.sub}</span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+/** 選んだ期間の、投資関連資産と生活資金の割合 */
+function RatioBar({ breakdown }: { breakdown: Period["breakdown"] }) {
+  const parts = breakdown.filter((b) => b.value > 0);
+  const total = parts.reduce((s, b) => s + b.value, 0) || 1;
+  const color = (t: string) => (t === "invest" ? "#1F5F8B" : "#C9DBEA");
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex h-6 w-full gap-[2px] overflow-hidden rounded-md text-[11px] font-bold">
+        {parts.map((b) => (
+          <span
+            key={b.type}
+            className={`flex items-center justify-center ${b.type === "invest" ? "text-white" : "text-accent-deep"}`}
+            style={{ width: `${(b.value / total) * 100}%`, background: color(b.type) }}
+          >
+            {b.label} {Math.round((b.value / total) * 100)}%
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

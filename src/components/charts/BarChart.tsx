@@ -22,6 +22,8 @@ type Props = {
   tickFormat?: (v: number) => string;
   /** 選んだ棒を、ほかを薄くするのではなく枠で示す（積み上げの色をそろえたいとき） */
   outlineSelected?: boolean;
+  /** 縦軸の下端を 0 ではなくこの値付近から始める（小さな変化を見せたいとき。tickFormat と一緒に使う） */
+  yMin?: number;
 };
 
 /** 目盛りを付けるときの左右の余白（目盛りの数字を置く場所）。BarAxis にも同じ値を渡す */
@@ -61,27 +63,30 @@ export default function BarChart({
   line = null,
   tickFormat,
   outlineSelected = false,
+  yMin,
 }: Props) {
   const { ref, width } = useWidth<HTMLDivElement>();
   const n = values.length;
   const top = mini ? 2 : 8;
   const rawHi = Math.max(1, ...values, refLine ?? 0);
-  const barStep = tickFormat ? niceStep(rawHi) : 0;
-  const hi = tickFormat ? Math.ceil((rawHi * 1.02) / barStep) * barStep : rawHi * (mini ? 1 : 1.08);
+  const rawLo = tickFormat && yMin !== undefined ? Math.max(0, Math.min(yMin, ...values)) : 0;
+  const barStep = tickFormat ? niceStep(rawHi - rawLo) : 0;
+  const lo = tickFormat ? Math.floor(rawLo / barStep) * barStep : 0;
+  const hi = tickFormat ? Math.ceil((rawHi + (rawHi - lo) * 0.02) / barStep) * barStep : rawHi * (mini ? 1 : 1.08);
   const padL = tickFormat ? TICK_GUTTER.left : 0;
   const padR = tickFormat && line ? TICK_GUTTER.right : 0;
   const inner = Math.max(10, width - padL - padR);
   const slot = inner / Math.max(1, n);
   const gap = mini ? Math.min(2, slot * 0.25) : Math.min(6, slot * 0.28);
   const bw = Math.max(1, slot - gap);
-  const h = (v: number) => (Math.max(0, v) / hi) * (height - top);
+  const h = (v: number) => (Math.max(0, v - lo) / (hi - lo || 1)) * (height - top);
   const accent = "#1F5F8B";
 
   return (
     <div ref={ref} className="relative w-full">
       <svg width={width} height={height} role="img" aria-label={ariaLabel} className="block overflow-visible">
         {tickFormat &&
-          Array.from({ length: Math.round(hi / barStep) + 1 }, (_, k) => k * barStep).map((t) => (
+          Array.from({ length: Math.round((hi - lo) / barStep) + 1 }, (_, k) => lo + k * barStep).map((t) => (
             <line key={`g${t}`} x1={padL} x2={width - padR} y1={height - h(t)} y2={height - h(t)} stroke="#E3E1DB" strokeWidth={1} />
           ))}
         {values.map((v, i) => {
@@ -156,7 +161,7 @@ export default function BarChart({
           );
         })()}
         {tickFormat &&
-          Array.from({ length: Math.round(hi / barStep) + 1 }, (_, k) => k * barStep).map((t) => (
+          Array.from({ length: Math.round((hi - lo) / barStep) + 1 }, (_, k) => lo + k * barStep).map((t) => (
             <text key={`t${t}`} x={padL - 6} y={height - h(t)} fontSize={10} textAnchor="end" dominantBaseline="middle" fill="#5D6066">
               {tickFormat(t)}
             </text>
