@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import LineChart from "@/components/charts/LineChart";
+import BarChart, { TICK_GUTTER } from "@/components/charts/BarChart";
 import { Card, CardTitle, ErrorBox, Legend, Loading, Page, PageTitle, Segmented, useApi } from "@/components/ui/kit";
 import { ChevronDown } from "@/components/ui/icons";
 import { signed, yen } from "@/lib/format";
@@ -74,20 +74,34 @@ export default function KessanPage() {
                 <span className={`text-sm font-bold ${p.change >= 0 ? "text-accent" : "text-over"}`}>{signed(p.change)}</span>
               )}
             </div>
-            <LineChart
-              xCount={periods.length}
-              height={150}
-              series={[{ values: periods.map((x) => x.netAssets), color: "#1F5F8B", area: true, endDot: true }]}
-              markers={sel !== null ? [{ index: idx, label: p.shortLabel }] : []}
-              onSelect={setSel}
-              selected={idx}
-              pointLabels={periods.map((x) => x.label)}
-              ariaLabel={`純資産の推移。${periods[0]?.label}から${periods[periods.length - 1]?.label}まで`}
-              yMin={Math.min(...periods.map((x) => x.netAssets ?? Infinity)) * 0.95}
+            <Legend
+              items={[
+                { label: "投資関連資産", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-accent" /> },
+                { label: "生活資金", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-[#C9DBEA]" /> },
+              ]}
             />
-            <div className="flex justify-between text-xs text-sub">
-              <span>{periods[0]?.label}</span>
-              <span>{periods[periods.length - 1]?.label}</span>
+            <div>
+              <BarChart
+                values={periods.map((x) => x.netAssets ?? 0)}
+                highlight={periods.map((x) => x.breakdown.find((b) => b.type === "invest")?.value ?? 0)}
+                height={150}
+                selected={idx}
+                onSelect={setSel}
+                outlineSelected
+                tickFormat={(v) => (v === 0 ? "0" : `${Math.round(v / 10000).toLocaleString("ja-JP")}万`)}
+                pointLabels={periods.map((x) => x.label)}
+                ariaLabel={`純資産の推移（投資関連資産と生活資金の積み上げ）。${periods[0]?.label}から${periods[periods.length - 1]?.label}まで`}
+              />
+              <div
+                className="mt-1 grid"
+                style={{ gridTemplateColumns: `repeat(${periods.length}, minmax(0, 1fr))`, marginLeft: TICK_GUTTER.left }}
+              >
+                {periods.map((x, i) => (
+                  <span key={x.label} className={`text-center text-[10px] ${i === idx ? "font-bold text-ink" : "text-sub"}`}>
+                    {x.shortLabel}
+                  </span>
+                ))}
+              </div>
             </div>
             <div className="flex flex-col border-t border-line2">
               {p.breakdown.map((b) => {
@@ -164,6 +178,15 @@ export default function KessanPage() {
               items={[
                 { label: "家計の収支", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-accent" /> },
                 { label: "投資の運用損益", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-invest" /> },
+                {
+                  label: "総合損益",
+                  swatch: (
+                    <span className="relative flex h-2.5 w-4 items-center">
+                      <span className="h-[2px] w-full bg-[#C8661C]" />
+                      <span className="absolute left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-[#C8661C]" />
+                    </span>
+                  ),
+                },
               ]}
             />
             <PlBars periods={periods} selected={idx} onSelect={setSel} />
@@ -220,35 +243,76 @@ function Drivers({ items }: { items: { name: string; value: number; color: strin
   );
 }
 
+/** 家計の収支・運用損益を棒で、その合計（総合損益）を折れ線で。すべて同じ目盛り */
 function PlBars({ periods, selected, onSelect }: { periods: Period[]; selected: number; onSelect: (i: number) => void }) {
-  const max = Math.max(1, ...periods.flatMap((p) => [Math.abs(p.operating), Math.abs(p.investGain)]));
-  const posH = 70;
-  const negMax = Math.max(0, ...periods.flatMap((p) => [-p.operating, -p.investGain]));
-  const negH = negMax > 0 ? Math.max(18, Math.round((negMax / max) * posH)) : 12;
-  const h = (v: number, up: boolean) => (up ? (v > 0 ? (v / max) * posH : 0) : v < 0 ? (-v / max) * posH : 0);
+  const H = 130;
+  const n = periods.length;
+  const all = periods.flatMap((p) => [p.operating, p.investGain, p.total]);
+  const hi = Math.max(1, ...all);
+  const lo = Math.min(0, ...all);
+  const y = (v: number) => 6 + ((hi - v) / (hi - lo || 1)) * (H - 12);
+  const zero = y(0);
+  const bar = (v: number) => ({ top: Math.min(y(v), zero), height: Math.max(v === 0 ? 0 : 1, Math.abs(y(v) - zero)) });
+  const cx = (i: number) => ((i + 0.5) / n) * 100;
+  const LINE = "#C8661C";
 
   return (
-    <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${periods.length}, minmax(0, 1fr))` }}>
-      {periods.map((p, i) => (
-        <button
-          key={p.label}
-          type="button"
-          onClick={() => onSelect(i)}
-          aria-label={`${p.label}を選択`}
-          aria-pressed={i === selected}
-          className={`flex flex-col rounded-md py-1 ${i === selected ? "bg-accent-soft" : ""}`}
-        >
-          <div className="flex items-end justify-center gap-px border-b border-[#C9C6BE]" style={{ height: posH }}>
-            <div className="w-[38%] rounded-t-sm bg-accent" style={{ height: h(p.operating, true) }} />
-            <div className="w-[38%] rounded-t-sm bg-invest" style={{ height: h(p.investGain, true) }} />
-          </div>
-          <div className="flex items-start justify-center gap-px" style={{ height: negH }}>
-            <div className="w-[38%] rounded-b-sm bg-accent" style={{ height: Math.min(negH, h(p.operating, false)) }} />
-            <div className="w-[38%] rounded-b-sm bg-invest" style={{ height: Math.min(negH, h(p.investGain, false)) }} />
-          </div>
-          <span className={`text-center text-[10px] ${i === selected ? "font-bold text-ink" : "text-sub"}`}>{p.shortLabel}</span>
-        </button>
-      ))}
+    <div>
+      <div className="relative" style={{ height: H }}>
+        {/* 0 の線 */}
+        <div className="absolute inset-x-0 h-px bg-[#C9C6BE]" style={{ top: zero }} />
+        <div className="absolute inset-0 grid gap-1" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+          {periods.map((p, i) => {
+            const a = bar(p.operating);
+            const b = bar(p.investGain);
+            return (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => onSelect(i)}
+                aria-label={`${p.label}を選択`}
+                aria-pressed={i === selected}
+                className={`relative rounded-md ${i === selected ? "bg-accent-soft" : ""}`}
+              >
+                <span className="absolute left-[10%] w-[38%] rounded-sm bg-accent" style={a} />
+                <span className="absolute right-[10%] w-[38%] rounded-sm bg-invest" style={b} />
+              </button>
+            );
+          })}
+        </div>
+        {/* 総合損益の折れ線 */}
+        <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" viewBox={`0 0 100 ${H}`} preserveAspectRatio="none">
+          <polyline
+            points={periods.map((p, i) => `${cx(i)},${y(p.total)}`).join(" ")}
+            fill="none"
+            stroke={LINE}
+            strokeWidth={2}
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        {periods.map((p, i) => (
+          <span
+            key={p.label}
+            className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{
+              left: `${cx(i)}%`,
+              top: y(p.total),
+              width: i === selected ? 10 : 6,
+              height: i === selected ? 10 : 6,
+              background: i === selected ? "#fff" : LINE,
+              border: i === selected ? `2px solid ${LINE}` : undefined,
+            }}
+          />
+        ))}
+      </div>
+      <div className="mt-1 grid gap-1" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+        {periods.map((p, i) => (
+          <span key={p.label} className={`text-center text-[10px] ${i === selected ? "font-bold text-ink" : "text-sub"}`}>
+            {p.shortLabel}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
