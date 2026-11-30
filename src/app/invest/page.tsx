@@ -82,7 +82,7 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
               sub: (
                 <span className={`text-[11px] font-bold ${i.gain >= 0 ? "text-accent" : "text-over"}`}>
                   {i.gain >= 0 ? "+" : "−"}
-                  {man(Math.abs(i.gain))}
+                  {yen(Math.abs(i.gain))}
                   {i.cost > 0 && ` (${i.gain >= 0 ? "+" : "−"}${Math.abs((i.gain / i.cost) * 100).toFixed(1)}%)`}
                 </span>
               ),
@@ -197,8 +197,8 @@ function UnrealizedBlock({ value, cost }: { value: number; cost: number }) {
         <span className={up ? "bg-accent" : "bg-over-fill"} style={{ width: `${(Math.abs(gain) / base) * 100}%` }} />
       </div>
       <div className="flex justify-between text-[11px] text-sub">
-        <span>元本 {man(cost)}</span>
-        <span>評価額 {man(value)}</span>
+        <span>元本 {yen(cost)}</span>
+        <span>評価額 {yen(value)}</span>
       </div>
     </div>
   );
@@ -217,17 +217,15 @@ function Group({
     <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel p-2.5">
       <div className="flex items-baseline justify-between gap-1">
         <span className="text-[12px] font-bold">{title}</span>
-        <span className="text-[13px] font-bold">{man(total)}</span>
+        <span className="text-[13px] font-bold">{yen(total)}</span>
       </div>
       {rows.map((r) => (
         <div key={r.name} className="flex flex-col border-t border-line pt-1.5">
-          <div className="flex items-center justify-between gap-1 text-[12px]">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: r.color }} />
-              <span className="truncate">{r.name}</span>
-            </span>
-            <span className="shrink-0 font-bold">{man(r.value)}</span>
-          </div>
+          <span className="flex min-w-0 items-center gap-1.5 text-[12px]">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: r.color }} />
+            <span className="truncate">{r.name}</span>
+          </span>
+          <span className="pl-4 text-[13px] font-bold">{yen(r.value)}</span>
           {r.sub && <div className="pl-4">{r.sub}</div>}
         </div>
       ))}
