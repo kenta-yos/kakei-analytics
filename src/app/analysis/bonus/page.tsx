@@ -422,6 +422,7 @@ function RuleSheet({ initial, onClose, onSaved }: { initial: Editing; onClose: (
   const [end, setEnd] = useState(initial.endYm ? ymInput(initial.endYm) : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -530,16 +531,36 @@ function RuleSheet({ initial, onClose, onSaved }: { initial: Editing; onClose: (
         </div>
         {error && <p className="text-[13px] font-bold text-over">{error}</p>}
 
-        <div className={`grid gap-2 pt-1 ${initial.id ? "grid-cols-[52px_minmax(0,1fr)]" : "grid-cols-1"}`}>
-          {initial.id && (
-            <button type="button" aria-label="この予定を削除" className="btn-ghost h-[52px] text-over" onClick={remove} disabled={saving}>
-              <TrashIcon size={18} />
+        {confirming ? (
+          <div className="flex flex-col gap-2 rounded-[12px] border border-over bg-over-soft p-3">
+            <p className="text-[14px] font-bold text-over">「{initial.itemName}」を削除しますか？</p>
+            <p className="text-[12px] leading-relaxed text-ink2">
+              {initial.intervalMonths
+                ? "繰り返しの予定なので、すべての月から消えます。ある月で終わらせたいだけなら、削除せずに「終了月」を入れて保存してください。"
+                : `${ymText(initial.startYm)}の予定が消えます。`}
+              元に戻すことはできません。
+            </p>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" className="btn-ghost h-12" onClick={() => setConfirming(false)} disabled={saving}>
+                やめる
+              </button>
+              <button type="button" className="btn h-12 bg-over-fill text-[15px] text-white hover:bg-over" onClick={remove} disabled={saving}>
+                {saving ? "削除中…" : "削除する"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className={`grid gap-2 pt-1 ${initial.id ? "grid-cols-[52px_minmax(0,1fr)]" : "grid-cols-1"}`}>
+            {initial.id && (
+              <button type="button" aria-label="この予定を削除" className="btn-ghost h-[52px] text-over" onClick={() => setConfirming(true)} disabled={saving}>
+                <TrashIcon size={18} />
+              </button>
+            )}
+            <button type="button" className="btn-primary" onClick={save} disabled={saving || !itemName.trim() || !start}>
+              {saving ? "保存中…" : "保存"}
             </button>
-          )}
-          <button type="button" className="btn-primary" onClick={save} disabled={saving || !itemName.trim() || !start}>
-            {saving ? "保存中…" : "保存"}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );
