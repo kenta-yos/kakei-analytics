@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import BarChart, { BarAxis } from "@/components/charts/BarChart";
+import BarChart, { BarAxis, TICK_GUTTER } from "@/components/charts/BarChart";
 import { Auto, Card, CardTitle, ErrorBox, Legend, Loading, Page, PageTitle, useApi } from "@/components/ui/kit";
 import { CloseIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
 import { num, yen } from "@/lib/format";
@@ -606,7 +606,7 @@ function HistoryCard({ data }: { data: InvestData }) {
             {num(cur.cost)} / <span className={cur.invested - cur.cost >= 0 ? "text-accent" : "text-over"}>{cur.invested - cur.cost >= 0 ? "+" : "−"}{num(Math.abs(cur.invested - cur.cost))}</span>
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-accent-line" />原資
+            <span className="h-2.5 w-2.5 rounded-sm bg-[#C9DBEA]" />原資
           </span>
           <span className="text-right font-bold">
             {yen(cur.pool)}
@@ -618,6 +618,7 @@ function HistoryCard({ data }: { data: InvestData }) {
         values={h.map(total)}
         highlight={h.map((x) => x.invested)}
         line={{ values: h.map((x) => x.invested - x.cost), color: "#C8661C" }}
+        outlineSelected
         tickFormat={(v) => (v === 0 ? "0" : `${Math.round(v / 10000).toLocaleString("ja-JP")}万`)}
         height={190}
         selected={i}
@@ -625,11 +626,10 @@ function HistoryCard({ data }: { data: InvestData }) {
         pointLabels={h.map((x) => ymText(x.ym))}
         ariaLabel="月末の金融資産。濃い部分が運用中、薄い部分が原資。折れ線は含み益。棒をタップでその月の金額を表示"
       />
-      <BarAxis months={h.map((x) => ({ year: Math.floor(x.ym / 100), month: x.ym % 100 }))} />
+      <BarAxis months={h.map((x) => ({ year: Math.floor(x.ym / 100), month: x.ym % 100 }))} gutter={TICK_GUTTER} />
       <Legend
         items={[
-          { label: "運用中", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-accent" /> },
-          { label: "原資", swatch: <span className="h-2.5 w-2.5 rounded-sm bg-accent-line" /> },
+          { label: "棒の高さ＝金融資産（運用中＋原資）", swatch: <span className="flex h-3 w-2.5 flex-col overflow-hidden rounded-sm"><span className="flex-1 bg-[#C9DBEA]" /><span className="flex-1 bg-accent" /></span> },
           { label: "含み益（右）", swatch: <span className="h-[3px] w-3.5 bg-over-fill" /> },
         ]}
       />
