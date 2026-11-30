@@ -115,20 +115,95 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
           <span className="border-t border-line pt-1 text-right text-base font-bold">{yen(available)}</span>
         </div>
         {runway !== null && runwayEnd && (
-          <div className="rounded-[10px] bg-accent-soft px-3 py-2.5">
-            <div className="text-[13px] text-ink2">
-              毎月 {yen(monthlyOut)}（投信 {num(data.monthlyFund)}・iDeCo {num(data.monthlyIdeco)}）で
-            </div>
-            <div className="text-lg font-bold text-accent">
-              あと {runway}か月（<Auto>{runwayEnd.year}年{runwayEnd.month}月</Auto>まで）
-            </div>
-          </div>
+          <Runway
+            year={data.year}
+            month={data.month}
+            runway={runway}
+            end={runwayEnd}
+            fund={data.monthlyFund}
+            ideco={data.monthlyIdeco}
+          />
         )}
       </Card>
 
       <GainCard data={data} reload={reload} />
       <HistoryCard data={data} />
     </>
+  );
+}
+
+/** 原資があと何か月もつか: 大きな数字と、月ごとに減っていくタイムライン */
+function Runway({
+  year,
+  month,
+  runway,
+  end,
+  fund,
+  ideco,
+}: {
+  year: number;
+  month: number;
+  runway: number;
+  end: { year: number; month: number };
+  fund: number;
+  ideco: number;
+}) {
+  const months = Array.from({ length: runway }, (_, i) => addMonths(year, month, i + 1));
+  const n = Math.max(1, months.length);
+  return (
+    <div className="flex flex-col gap-3 rounded-xl bg-accent-soft p-3">
+      <div className="grid grid-cols-2 gap-2">
+        <div className="flex flex-col">
+          <span className="lbl">あと</span>
+          <span className="text-[28px] font-bold leading-tight text-accent">
+            {runway}
+            <span className="ml-0.5 text-base">か月</span>
+          </span>
+        </div>
+        <div className="flex flex-col">
+          <span className="lbl">続けられるのは</span>
+          <span className="text-[20px] font-bold leading-[1.6] text-accent-deep">
+            <Auto>
+              {end.year}年{end.month}月
+            </Auto>
+            <span className="ml-0.5 text-sm">まで</span>
+          </span>
+        </div>
+      </div>
+
+      <div>
+        <div className="flex h-3 gap-[2px]" role="img" aria-label={`${runway}か月分。${end.year}年${end.month}月まで`}>
+          {months.map((m, i) => (
+            <span
+              key={`${m.year}-${m.month}`}
+              className={`flex-1 bg-accent ${i === 0 ? "rounded-l" : ""} ${i === months.length - 1 ? "rounded-r" : ""}`}
+              style={{ opacity: 1 - (i / n) * 0.75 }}
+            />
+          ))}
+        </div>
+        <div className="relative mt-1 h-4 text-[11px] text-sub">
+          {months.map((m, i) =>
+            m.month === 1 ? (
+              <span key={i} className="absolute -translate-x-1/2 font-bold text-ink2" style={{ left: `${((i + 0.5) / n) * 100}%` }}>
+                {m.year}
+              </span>
+            ) : null
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-center gap-1.5 text-[13px]">
+        <span className="rounded-lg bg-card px-2 py-1">
+          投信 <b>{man(fund)}</b>
+        </span>
+        <span className="text-sub">＋</span>
+        <span className="rounded-lg bg-card px-2 py-1">
+          iDeCo <b>{man(ideco)}</b>
+        </span>
+        <span className="text-sub">＝</span>
+        <span className="font-bold text-accent-deep">毎月 {man(fund + ideco)}</span>
+      </div>
+    </div>
   );
 }
 
