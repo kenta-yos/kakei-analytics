@@ -331,9 +331,6 @@ function GainCard({ data, reload }: { data: InvestData; reload: () => Promise<vo
   const costTotal = data.invested.reduce((s, p) => s + p.cost, 0);
   const unrealized = investedTotal - costTotal;
   const net = realized + unrealized;
-  // 通算がゼロになる評価額（これより下がるとマイナス）
-  const breakEven = costTotal - realized;
-  const drop = investedTotal > 0 ? (breakEven - investedTotal) / investedTotal : 0;
   const sign = (v: number) => (v >= 0 ? "+" : "−");
   const tone = (v: number) => (v >= 0 ? "text-accent" : "text-over");
 
@@ -349,80 +346,28 @@ function GainCard({ data, reload }: { data: InvestData; reload: () => Promise<vo
       >
         通算の損益
       </CardTitle>
-      <div className={`text-[26px] font-bold leading-tight ${tone(net)}`}>
-        {sign(net)}
-        {yen(Math.abs(net))}
+      {investedTotal > 0 && <CushionChart value={investedTotal} cost={costTotal} realized={realized} />}
+
+      {/* 通算 = 確定益 + 含み益 */}
+      <div className="flex items-end justify-between gap-2 border-t border-line pt-2.5">
+        <div>
+          <div className="text-[12px] font-bold text-ink2">通算</div>
+          <div className={`text-[24px] font-bold leading-tight ${tone(net)}`}>
+            {sign(net)}
+            {yen(Math.abs(net))}
+          </div>
+        </div>
+        <div className="text-right text-[11px] leading-snug text-sub">
+          <div>
+            確定益 <b className={tone(realized)}>{sign(realized)}{yen(Math.abs(realized))}</b>
+          </div>
+          <div>
+            含み{unrealized >= 0 ? "益" : "損"} <b className={tone(unrealized)}>{sign(unrealized)}{yen(Math.abs(unrealized))}</b>
+          </div>
+        </div>
       </div>
 
-      {/* 確定益 + 含み益 = 通算 を積み上げた棒 */}
-      {realized >= 0 && unrealized >= 0 && net > 0 ? (
-        <div>
-          <div className="flex h-9 w-full gap-[2px] overflow-hidden rounded-lg text-[12px] font-bold text-white">
-            <span className="flex items-center justify-center bg-accent px-1" style={{ width: `${(realized / net) * 100}%` }}>
-              {man(realized)}
-            </span>
-            <span className="flex items-center justify-center bg-invest px-1 text-accent-deep" style={{ width: `${(unrealized / net) * 100}%` }}>
-              {man(unrealized)}
-            </span>
-          </div>
-          <div className="mt-1 flex justify-between text-[11px] text-sub">
-            <span className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-sm bg-accent" />
-              売却して確定
-            </span>
-            <span className="flex items-center gap-1">
-              いまの含み益
-              <span className="h-2 w-2 rounded-sm bg-invest" />
-            </span>
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-2 text-[13px]">
-          <Legend1 color="#1F5F8B" name="売却して確定" value={realized} />
-          <Legend1 color="#8FB8D8" name="いまの含み益" value={unrealized} />
-        </div>
-      )}
-
-      {/* 運用中の評価額がどこまで下がると、含み益・通算がゼロになるか */}
-      {investedTotal > 0 && (
-        <div className="flex flex-col gap-1 rounded-xl border border-line bg-panel p-3">
-          <div className="pb-1 text-[12px] font-bold">投信・iDeCo の評価額がどこまで下がると</div>
-          {[
-            { label: "いま", sub: "評価額", value: investedTotal, color: "#1F5F8B", tone: "text-ink" },
-            { label: "含み益ゼロ", sub: "元本まで下落", value: costTotal, color: "#8A8D93", tone: "text-sub" },
-            ...(breakEven > 0
-              ? [{ label: "通算ゼロ", sub: `確定益 ${man(realized)} も消える`, value: breakEven, color: "#C8661C", tone: "text-over" }]
-              : []),
-          ].map((r, i) => {
-            const pct = ((r.value - investedTotal) / investedTotal) * 100;
-            return (
-              <div key={r.label} className="grid grid-cols-[76px_minmax(0,1fr)_52px] items-center gap-2 py-1">
-                <span className="flex flex-col leading-tight">
-                  <span className={`text-[13px] font-bold ${r.tone}`}>{r.label}</span>
-                  <span className="text-[10px] text-sub">{r.sub}</span>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="h-3 rounded" style={{ width: `${(r.value / investedTotal) * 75}%`, background: r.color }} />
-                  <span className={`shrink-0 text-[13px] font-bold ${r.tone}`}>{man(r.value)}</span>
-                </span>
-                <span className={`text-right text-[13px] font-bold ${i === 0 ? "text-sub" : r.tone}`}>
-                  {i === 0 ? "" : `${pct.toFixed(0)}%`}
-                </span>
-              </div>
-            );
-          })}
-          {breakEven > 0 && (
-            <div className="mt-1 rounded-[8px] bg-over-soft px-2.5 py-1.5 text-[12px] font-bold text-over">
-              いまから {Math.abs(((breakEven - investedTotal) / investedTotal) * 100).toFixed(0)}% 下がるまでは通算プラス
-            </div>
-          )}
-        </div>
-      )}
-      {investedTotal > 0 && breakEven <= 0 && (
-        <div className="rounded-[10px] bg-accent-soft px-3 py-2 text-[13px] font-bold text-accent">運用中がゼロになっても通算プラス</div>
-      )}
-
-      <div className="flex flex-col">
+      <div className="mt-2 flex flex-col">
         <div className="lbl pb-1">売却済み</div>
         {data.realized.length === 0 && <p className="border-t border-line2 py-2 text-sm text-sub">まだありません</p>}
         {data.realized.map((r) => {
@@ -459,6 +404,79 @@ function GainCard({ data, reload }: { data: InvestData; reload: () => Promise<vo
         />
       )}
     </Card>
+  );
+}
+
+/**
+ * いまの評価額を1本の棒にして、下がったときに何が減っていくかを示す。
+ *   右から: 含み益（元本まで）→ 過去の確定益（通算ゼロまで）→ 通算マイナス
+ */
+function CushionChart({ value, cost, realized }: { value: number; cost: number; realized: number }) {
+  const max = Math.max(value, cost) || 1;
+  const breakEven = Math.max(0, cost - Math.max(0, realized));
+  const pos = (v: number) => `${(Math.min(max, Math.max(0, v)) / max) * 100}%`;
+  const pct = (v: number) => `${(((v - value) / value) * 100).toFixed(0)}%`;
+  const gain = value - cost;
+  const zones = [
+    ...(gain > 0 ? [{ color: "#1F5F8B", name: "含み益", amount: gain, note: `元本まで ${pct(cost)}` }] : []),
+    ...(realized > 0
+      ? [{ color: "#E3A548", name: "過去の確定益を食う", amount: Math.min(realized, cost), note: `通算ゼロまで ${pct(breakEven)}` }]
+      : []),
+    ...(breakEven > 0 ? [{ color: "#D9D7D1", name: "ここより下は通算マイナス", amount: null as number | null, note: "" }] : []),
+  ];
+  const ticks = [
+    { v: cost, label: "元本", sub: yen(cost) },
+    ...(realized > 0 && breakEven > 0 ? [{ v: breakEven, label: "通算ゼロ", sub: yen(breakEven) }] : []),
+  ];
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[12px] font-bold">投信・iDeCo が下がったら</span>
+        <span className="text-[12px] text-sub">
+          いま <b className="text-[14px] text-ink">{yen(value)}</b>
+        </span>
+      </div>
+      <div className="relative pb-9">
+        <div className="relative h-8 w-full overflow-hidden rounded-lg bg-[#D9D7D1]">
+          {/* 確定益のぶん（通算ゼロ〜元本） */}
+          {realized > 0 && (
+            <span className="absolute inset-y-0" style={{ left: pos(breakEven), width: `calc(${pos(cost)} - ${pos(breakEven)})`, background: "#E3A548" }} />
+          )}
+          {/* 含み益のぶん（元本〜いま） */}
+          {gain > 0 && <span className="absolute inset-y-0 bg-accent" style={{ left: pos(cost), right: 0 }} />}
+          {/* 含み損のとき: いまより右（もう失った分）は薄く */}
+          {gain < 0 && <span className="absolute inset-y-0 bg-white/60" style={{ left: pos(value), right: 0 }} />}
+          {gain < 0 && <span className="absolute inset-y-0 w-[2px] bg-ink" style={{ left: pos(value) }} />}
+        </div>
+        {ticks.map((t) => (
+          <div key={t.label} className="absolute top-0 flex -translate-x-1/2 flex-col items-center" style={{ left: pos(t.v) }}>
+            <span className="h-10 w-[2px] bg-ink" />
+            <span className="whitespace-nowrap text-[11px] font-bold leading-tight">{t.label}</span>
+            <span className="whitespace-nowrap text-[10px] leading-tight text-sub">{t.sub}</span>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-col gap-1">
+        {zones.map((z) => (
+          <div key={z.name} className="flex items-center justify-between gap-2 text-[12px]">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: z.color }} />
+              <span className="truncate">{z.name}</span>
+              {z.amount !== null && <b className="shrink-0">{yen(z.amount)}</b>}
+            </span>
+            {z.note && <span className="shrink-0 text-[11px] font-bold text-ink2">{z.note}</span>}
+          </div>
+        ))}
+      </div>
+      {breakEven > 0 && realized > 0 && (
+        <div className="rounded-[8px] bg-over-soft px-2.5 py-1.5 text-[12px] font-bold text-over">
+          いまから {pct(breakEven).replace("-", "")} 下がるまでは通算プラス
+        </div>
+      )}
+      {breakEven <= 0 && (
+        <div className="rounded-[8px] bg-accent-soft px-2.5 py-1.5 text-[12px] font-bold text-accent">運用中がゼロになっても通算プラス</div>
+      )}
+    </div>
   );
 }
 
