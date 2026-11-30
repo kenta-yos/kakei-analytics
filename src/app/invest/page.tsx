@@ -58,41 +58,43 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
     <>
       {/* いまの金融資産 */}
       <Card className="flex flex-col gap-3">
-        <div>
-          <div className="lbl">いまの金融資産（<Auto>{data.month}月末</Auto>）</div>
-          <div className="text-[30px] font-bold leading-tight">{yen(total)}</div>
-          <div className={`text-[13px] font-bold ${investedTotal - costTotal >= 0 ? "text-accent" : "text-over"}`}>
-            含み益 {investedTotal - costTotal >= 0 ? "+" : "−"}
-            {yen(Math.abs(investedTotal - costTotal))}（元本 {man(costTotal)}）
+        <div className="flex items-end justify-between gap-2">
+          <div>
+            <div className="lbl">
+              いまの金融資産（<Auto>{data.month}月末</Auto>）
+            </div>
+            <div className="text-[30px] font-bold leading-tight">{yen(total)}</div>
           </div>
+          <GainPill value={investedTotal - costTotal} label="含み益" />
         </div>
-        <div className="flex flex-col">
-          <div className="flex justify-between border-t border-line2 py-2 text-[13px] font-bold">
-            <span>運用中</span>
-            <span>{yen(investedTotal)}</span>
-          </div>
-          {data.invested.map((i) => (
-            <div key={i.name} className="flex items-baseline justify-between gap-2 py-1 pl-3 text-[13px]">
-              <span className="min-w-0">
-                {i.name === "投資信託/SBI" ? "投資信託（SBI）" : i.name}
-                <span className={`ml-1.5 text-xs font-bold ${i.gain >= 0 ? "text-accent" : "text-over"}`}>
+        <StackBar
+          parts={[
+            ...data.invested.map((i) => ({ value: i.value, color: COLORS[i.name] })),
+            ...data.pool.map((p) => ({ value: p.balance, color: COLORS[p.name] })),
+          ]}
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <Group
+            title="運用中"
+            total={investedTotal}
+            rows={data.invested.map((i) => ({
+              name: i.name === "投資信託/SBI" ? "投資信託" : i.name,
+              value: i.value,
+              color: COLORS[i.name],
+              sub: (
+                <span className={`text-[11px] font-bold ${i.gain >= 0 ? "text-accent" : "text-over"}`}>
                   {i.gain >= 0 ? "+" : "−"}
-                  {num(Math.abs(i.gain))}（{i.cost > 0 ? `${i.gain >= 0 ? "+" : "−"}${Math.abs((i.gain / i.cost) * 100).toFixed(1)}%` : "—"}）
+                  {man(Math.abs(i.gain))}
+                  {i.cost > 0 && ` (${i.gain >= 0 ? "+" : "−"}${Math.abs((i.gain / i.cost) * 100).toFixed(1)}%)`}
                 </span>
-              </span>
-              <span className="shrink-0 font-bold">{yen(i.value)}</span>
-            </div>
-          ))}
-          <div className="flex justify-between border-t border-line2 py-2 text-[13px] font-bold">
-            <span>原資（まだ運用していないお金）</span>
-            <span>{yen(poolTotal)}</span>
-          </div>
-          {data.pool.map((p) => (
-            <div key={p.name} className="flex justify-between py-1 pl-3 text-[13px]">
-              <span>{p.name}</span>
-              <span className="font-bold">{yen(p.balance)}</span>
-            </div>
-          ))}
+              ),
+            }))}
+          />
+          <Group
+            title="原資"
+            total={poolTotal}
+            rows={data.pool.map((p) => ({ name: p.name === "ゆうちょ(投資用)" ? "ゆうちょ投資" : p.name, value: p.balance, color: COLORS[p.name] }))}
+          />
         </div>
         {oldestVal !== null && oldestVal < nowYm && (
           <Link href="/valuation" className="self-start text-[12px] text-accent">
@@ -103,16 +105,30 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
 
       {/* 投資に回せるお金 */}
       <Card className="flex flex-col gap-2.5">
-        <CardTitle>投資に回せるお金</CardTitle>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-[13px]">
-          <span className="text-sub">原資（ゆうちょ(投資用)・SBI証券）</span>
-          <span className="text-right">{yen(poolTotal)}</span>
-          <span className="text-sub">
-            <Auto>{data.year}年</Auto>の貯蓄（投信）{data.savings.thisYearUpTo ? <>・<Auto>{data.savings.thisYearUpTo}月</Auto>の予算まで</> : ""}
-          </span>
-          <span className="text-right">{yen(data.savings.thisYear)}</span>
-          <span className="border-t border-line pt-1 font-bold">合計</span>
-          <span className="border-t border-line pt-1 text-right text-base font-bold">{yen(available)}</span>
+        <div className="flex items-end justify-between gap-2">
+          <div>
+            <div className="lbl">投資に回せるお金</div>
+            <div className="text-[26px] font-bold leading-tight">{yen(available)}</div>
+          </div>
+        </div>
+        <StackBar
+          parts={[
+            { value: poolTotal, color: "#1F5F8B" },
+            { value: data.savings.thisYear, color: "#8FB8D8" },
+          ]}
+        />
+        <div className="grid grid-cols-2 gap-2 text-[12px]">
+          <Legend1 color="#1F5F8B" name="原資" value={poolTotal} />
+          <Legend1
+            color="#8FB8D8"
+            name={
+              <>
+                <Auto>{data.year}年</Auto>の貯蓄（投信）
+              </>
+            }
+            value={data.savings.thisYear}
+            note={data.savings.thisYearUpTo ? <><Auto>{data.savings.thisYearUpTo}月</Auto>まで</> : undefined}
+          />
         </div>
         {runway !== null && runwayEnd && (
           <Runway
@@ -129,6 +145,84 @@ function Body({ data, reload }: { data: InvestData; reload: () => Promise<void> 
       <GainCard data={data} reload={reload} />
       <HistoryCard data={data} />
     </>
+  );
+}
+
+const COLORS: Record<string, string> = {
+  "投資信託/SBI": "#1F5F8B",
+  iDeCo: "#4C86B5",
+  "ゆうちょ(投資用)": "#8FB8D8",
+  SBI証券: "#C9DBEA",
+};
+
+/** 割合の横棒（色ごとに区切る） */
+function StackBar({ parts, height = 14 }: { parts: { value: number; color: string }[]; height?: number }) {
+  const sum = parts.reduce((s, p) => s + Math.max(0, p.value), 0) || 1;
+  return (
+    <div className="flex w-full gap-[2px] overflow-hidden rounded-md" style={{ height }}>
+      {parts
+        .filter((p) => p.value > 0)
+        .map((p, i) => (
+          <span key={i} style={{ width: `${(p.value / sum) * 100}%`, background: p.color }} />
+        ))}
+    </div>
+  );
+}
+
+function GainPill({ value, label }: { value: number; label: string }) {
+  const up = value >= 0;
+  return (
+    <span className={`flex shrink-0 flex-col items-end rounded-xl px-2.5 py-1.5 ${up ? "bg-accent-soft" : "bg-over-soft"}`}>
+      <span className="text-[10px] text-sub">{label}</span>
+      <span className={`text-[15px] font-bold leading-tight ${up ? "text-accent" : "text-over"}`}>
+        {up ? "+" : "−"}
+        {man(Math.abs(value))}
+      </span>
+    </span>
+  );
+}
+
+function Group({
+  title,
+  total,
+  rows,
+}: {
+  title: string;
+  total: number;
+  rows: { name: string; value: number; color: string; sub?: React.ReactNode }[];
+}) {
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel p-2.5">
+      <div className="flex items-baseline justify-between gap-1">
+        <span className="text-[12px] font-bold">{title}</span>
+        <span className="text-[13px] font-bold">{man(total)}</span>
+      </div>
+      {rows.map((r) => (
+        <div key={r.name} className="flex flex-col border-t border-line pt-1.5">
+          <div className="flex items-center justify-between gap-1 text-[12px]">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: r.color }} />
+              <span className="truncate">{r.name}</span>
+            </span>
+            <span className="shrink-0 font-bold">{man(r.value)}</span>
+          </div>
+          {r.sub && <div className="pl-4">{r.sub}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Legend1({ color, name, value, note }: { color: string; name: React.ReactNode; value: number; note?: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-1.5">
+      <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: color }} />
+      <span className="min-w-0">
+        <span className="block text-sub">{name}</span>
+        <span className="block text-[14px] font-bold text-ink">{yen(value)}</span>
+        {note && <span className="block text-[11px] text-sub">{note}</span>}
+      </span>
+    </div>
   );
 }
 
@@ -235,36 +329,79 @@ function GainCard({ data, reload }: { data: InvestData; reload: () => Promise<vo
       >
         通算の損益
       </CardTitle>
-      <div>
-        <div className={`text-[26px] font-bold leading-tight ${tone(net)}`}>
-          {sign(net)}
-          {yen(Math.abs(net))}
-        </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 pt-1.5 text-[13px]">
-          <span className="text-sub">売却して確定した損益</span>
-          <span className={`text-right font-bold ${tone(realized)}`}>
-            {sign(realized)}
-            {num(Math.abs(realized))}
-          </span>
-          <span className="text-sub">いまの含み益（運用中）</span>
-          <span className={`text-right font-bold ${tone(unrealized)}`}>
-            {sign(unrealized)}
-            {num(Math.abs(unrealized))}
-          </span>
-        </div>
+      <div className={`text-[26px] font-bold leading-tight ${tone(net)}`}>
+        {sign(net)}
+        {yen(Math.abs(net))}
       </div>
-      {investedTotal > 0 && (
-        <div className={`rounded-[10px] px-3 py-2.5 text-[13px] ${net >= 0 ? "bg-accent-soft" : "bg-over-soft"}`}>
-          {breakEven > 0 ? (
-            <>
-              運用中（いま {man(investedTotal)}）が <b>{yen(breakEven)}</b> まで、
-              <b className="text-over">{(drop * 100).toFixed(0)}%</b> 下がると通算でマイナス
-            </>
-          ) : (
-            <>確定した利益が元本を上回っているので、運用中がゼロになっても通算はプラス</>
-          )}
+
+      {/* 確定益 + 含み益 = 通算 を積み上げた棒 */}
+      {realized >= 0 && unrealized >= 0 && net > 0 ? (
+        <div>
+          <div className="flex h-9 w-full gap-[2px] overflow-hidden rounded-lg text-[12px] font-bold text-white">
+            <span className="flex items-center justify-center bg-accent px-1" style={{ width: `${(realized / net) * 100}%` }}>
+              {man(realized)}
+            </span>
+            <span className="flex items-center justify-center bg-invest px-1 text-accent-deep" style={{ width: `${(unrealized / net) * 100}%` }}>
+              {man(unrealized)}
+            </span>
+          </div>
+          <div className="mt-1 flex justify-between text-[11px] text-sub">
+            <span className="flex items-center gap-1">
+              <span className="h-2 w-2 rounded-sm bg-accent" />
+              売却して確定
+            </span>
+            <span className="flex items-center gap-1">
+              いまの含み益
+              <span className="h-2 w-2 rounded-sm bg-invest" />
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2 text-[13px]">
+          <Legend1 color="#1F5F8B" name="売却して確定" value={realized} />
+          <Legend1 color="#8FB8D8" name="いまの含み益" value={unrealized} />
         </div>
       )}
+
+      {/* 運用中の評価額がどこまで下がると通算マイナスか */}
+      {investedTotal > 0 && breakEven > 0 && (
+        <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-panel p-3">
+          <div className="flex items-baseline justify-between">
+            <span className="text-[12px] font-bold">通算がマイナスになるライン</span>
+            <span className="text-[18px] font-bold text-over">{(drop * 100).toFixed(0)}%</span>
+          </div>
+          {(() => {
+            const scale = investedTotal * 1.08;
+            const be = (breakEven / scale) * 100;
+            const now = (investedTotal / scale) * 100;
+            return (
+              <div className="relative mt-5 mb-6 h-4">
+                <div className="absolute inset-y-0 left-0 rounded-l-md bg-over-soft" style={{ width: `${be}%` }} />
+                <div className="absolute inset-y-0 rounded-r-md bg-accent-soft" style={{ left: `${be}%`, width: `${now - be}%` }} />
+                <div className="absolute inset-y-0 border-l-2 border-dashed border-over" style={{ left: `${be}%` }} />
+                <div className="absolute -inset-y-1 w-[3px] rounded bg-accent" style={{ left: `calc(${now}% - 1.5px)` }} />
+                <span className="absolute -top-5 -translate-x-1/2 whitespace-nowrap text-[11px] font-bold text-over" style={{ left: `${be}%` }}>
+                  {man(breakEven)}
+                </span>
+                <span className="absolute -top-5 -translate-x-full whitespace-nowrap text-[11px] font-bold text-accent" style={{ left: `${now}%` }}>
+                  いま {man(investedTotal)}
+                </span>
+                <span className="absolute left-1 top-5 text-[10px] text-over">ここより下で通算マイナス</span>
+                <span
+                  className="absolute top-5 -translate-x-1/2 whitespace-nowrap text-[10px] text-sub"
+                  style={{ left: `${(be + now) / 2}%` }}
+                >
+                  ← {(drop * 100).toFixed(0)}% →
+                </span>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+      {investedTotal > 0 && breakEven <= 0 && (
+        <div className="rounded-[10px] bg-accent-soft px-3 py-2 text-[13px] font-bold text-accent">運用中がゼロになっても通算プラス</div>
+      )}
+
       <div className="flex flex-col">
         <div className="lbl pb-1">売却済み</div>
         {data.realized.length === 0 && <p className="border-t border-line2 py-2 text-sm text-sub">まだありません</p>}

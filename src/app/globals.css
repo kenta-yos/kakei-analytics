@@ -8,6 +8,11 @@ body {
   color: #1b1c1e;
 }
 
+/* シートを開いてスクロールを止めたとき、スクロールバーの分だけ画面が横にずれないように */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   font-variant-numeric: tabular-nums;
   -webkit-tap-highlight-color: transparent;
