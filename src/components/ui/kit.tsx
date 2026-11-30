@@ -163,3 +163,12 @@ export function Legend({ items }: { items: { label: string; swatch: React.ReactN
     </div>
   );
 }
+
+/** データから自動で決まる年月などの表示（固定の文言と見分けがつくように薄い青の囲み） */
+export function Auto({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="mx-px inline-block rounded-[5px] bg-accent-soft px-1 font-[inherit] leading-snug text-accent-deep">
+      {children}
+    </span>
+  );
+}

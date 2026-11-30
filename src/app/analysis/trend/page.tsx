@@ -138,7 +138,6 @@ function List({ range, detailHref }: { range: Range; detailHref: (c: string) => 
           ariaLabel="月別の支出の合計。棒をタップでその月のカテゴリ別の内訳を表示"
         />
         <BarAxis months={data.months} />
-        <span className="lbl -mt-1">棒をタップするとその月のカテゴリ別の内訳を表示 · 点線は月平均</span>
       </Card>
 
       <Card className="flex flex-col">
@@ -190,7 +189,6 @@ function List({ range, detailHref }: { range: Range; detailHref: (c: string) => 
             </Link>
           );
         })}
-        <p className="border-t border-line2 pt-2 text-[11px] text-sub">ミニグラフは各カテゴリの{data.months.length}か月の推移（濃い棒が{m.month}月、点線は月平均）</p>
       </Card>
     </>
   );
@@ -315,7 +313,6 @@ function Detail({
           ariaLabel={`${category}の月別の支出。棒をタップでその月を選択`}
         />
         <BarAxis months={data.months} />
-        <span className="lbl -mt-1">棒をタップするとその月の内訳と明細を表示 · 点線は月平均</span>
       </Card>
 
       <Card className="flex flex-col">

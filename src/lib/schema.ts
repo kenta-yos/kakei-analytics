@@ -143,6 +143,20 @@ export const investmentValuations = pgTable("investment_valuations", {
 ]);
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 売却して確定した投資の損益（sold_ym: YYYYMM）
+// ─────────────────────────────────────────────────────────────────────────────
+export const realizedGains = pgTable("realized_gains", {
+  id: serial("id").primaryKey(),
+  itemName: text("item_name").notNull(),
+  soldYm: integer("sold_ym").notNull(),
+  buyAmount: integer("buy_amount").notNull().default(0),
+  sellAmount: integer("sell_amount").notNull().default(0),
+  memo: text("memo"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // FIRE計算設定テーブル（シミュレーション変数）
 // ─────────────────────────────────────────────────────────────────────────────
 export const fireSettings = pgTable("fire_settings", {

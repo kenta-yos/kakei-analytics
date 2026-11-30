@@ -18,7 +18,17 @@ type Props = {
   mini?: boolean;
   /** 棒の上に重ねる折れ線（棒とは別の目盛り。0 の位置に点線） */
   line?: { values: number[]; color: string } | null;
+  /** 目盛りを付ける（棒は左、折れ線は右）。値の表示形式を渡す */
+  tickFormat?: (v: number) => string;
 };
+
+/** 目盛りの間隔（1・2・5 × 10^n） */
+function niceStep(range: number, count = 4) {
+  const raw = range / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  const f = raw / mag;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * mag;
+}
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -44,11 +54,14 @@ export default function BarChart({
   ariaLabel,
   mini = false,
   line = null,
+  tickFormat,
 }: Props) {
   const { ref, width } = useWidth<HTMLDivElement>();
   const n = values.length;
   const top = mini ? 2 : 8;
-  const hi = Math.max(1, ...values, refLine ?? 0) * (mini ? 1 : 1.08);
+  const rawHi = Math.max(1, ...values, refLine ?? 0);
+  const barStep = tickFormat ? niceStep(rawHi) : 0;
+  const hi = tickFormat ? Math.ceil((rawHi * 1.02) / barStep) * barStep : rawHi * (mini ? 1 : 1.08);
   const slot = width / Math.max(1, n);
   const gap = mini ? Math.min(2, slot * 0.25) : Math.min(6, slot * 0.28);
   const bw = Math.max(1, slot - gap);
@@ -57,7 +70,11 @@ export default function BarChart({
 
   return (
     <div ref={ref} className="relative w-full">
-      <svg width={width} height={height} role="img" aria-label={ariaLabel} className="block">
+      <svg width={width} height={height} role="img" aria-label={ariaLabel} className="block overflow-visible">
+        {tickFormat &&
+          Array.from({ length: Math.round(hi / barStep) + 1 }, (_, k) => k * barStep).map((t) => (
+            <line key={`g${t}`} x1={0} x2={width} y1={height - h(t)} y2={height - h(t)} stroke="#E3E1DB" strokeWidth={1} />
+          ))}
         {values.map((v, i) => {
           const x = i * slot + gap / 2;
           const partial = partialLast && i === n - 1;
@@ -82,14 +99,35 @@ export default function BarChart({
           );
         })}
         {line && line.values.length === n && (() => {
-          const lo = Math.min(0, ...line.values);
-          const hiL = Math.max(1, ...line.values);
-          const pad = 10;
-          const ly = (v: number) => pad + (1 - (v - lo) / (hiL - lo || 1)) * (height - pad * 2);
+          const rawLo = Math.min(0, ...line.values);
+          const rawHiL = Math.max(1, ...line.values);
+          const lStep = niceStep(rawHiL - rawLo, 3);
+          const lo = tickFormat ? Math.floor(rawLo / lStep) * lStep : rawLo;
+          const hiL = tickFormat ? Math.ceil(rawHiL / lStep) * lStep : rawHiL;
+          const pad = tickFormat ? 0 : 10;
+          const ly = (v: number) => top + pad + (1 - (v - lo) / (hiL - lo || 1)) * (height - top - pad * 2);
+          const lTicks: number[] = [];
+          if (tickFormat) for (let t = lo; t <= hiL + lStep / 2; t += lStep) lTicks.push(t);
           const pts = line.values.map((v, i) => `${(i * slot + slot / 2).toFixed(1)},${ly(v).toFixed(1)}`);
           return (
             <g>
               {lo < 0 && <line x1={0} x2={width} y1={ly(0)} y2={ly(0)} stroke={line.color} strokeOpacity={0.4} strokeDasharray="2 3" />}
+              {tickFormat &&
+                lTicks.map((t) => (
+                  <text
+                    key={t}
+                    x={width - 2}
+                    y={ly(t) + (t === lo ? -3 : 4)}
+                    fontSize={10}
+                    textAnchor="end"
+                    fill={line.color}
+                    stroke="#fff"
+                    strokeWidth={3}
+                    paintOrder="stroke"
+                  >
+                    {tickFormat(t)}
+                  </text>
+                ))}
               <polyline points={pts.join(" ")} fill="none" stroke={line.color} strokeWidth={2.2} strokeLinejoin="round" />
               {line.values.map((v, i) => (
                 <circle
@@ -105,6 +143,21 @@ export default function BarChart({
             </g>
           );
         })()}
+        {tickFormat &&
+          Array.from({ length: Math.round(hi / barStep) + 1 }, (_, k) => k * barStep).map((t) => (
+            <text
+              key={`t${t}`}
+              x={2}
+              y={height - h(t) + (t === 0 ? -3 : 4)}
+              fontSize={10}
+              fill="#5D6066"
+              stroke="#fff"
+              strokeWidth={3}
+              paintOrder="stroke"
+            >
+              {tickFormat(t)}
+            </text>
+          ))}
         {refLine !== null && refLine > 0 && (
           <line x1={0} x2={width} y1={height - h(refLine)} y2={height - h(refLine)} stroke="#5D6066" strokeWidth={1.2} strokeDasharray="4 3" />
         )}

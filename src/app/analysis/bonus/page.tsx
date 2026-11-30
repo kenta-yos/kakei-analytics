@@ -282,7 +282,7 @@ function MonthDetail({
         </div>
         {inItems.map(planButton)}
         {row.status === "future" && inItems.length > 0 && row.allocation !== null && row.in === row.allocation && (
-          <p className="text-[11px] text-sub">保存済みの配分のほうが大きいので、収入の予定は配分に含まれているとみなしています。</p>
+          <p className="text-[11px] text-sub">収入の予定は保存済みの配分に含めて計算</p>
         )}
       </div>
 
@@ -392,9 +392,7 @@ function PlanList({ data, onEdit }: { data: BonusData; onEdit: (e: Editing) => v
       <div className="mt-2">
         {kind === "支出" && monthlyTotal > 0 && <p className="pb-1.5 text-[12px] text-sub">毎月の予定の合計 {yen(monthlyTotal)}</p>}
         {kind === "収入" && (
-          <p className="pb-1.5 text-[12px] text-sub">
-            毎月の配分（標準予算 {yen(data.standardAllocation)}）に上乗せする額。賞与の積み増しなどを入れます。
-          </p>
+          <p className="pb-1.5 text-[12px] text-sub">毎月の配分 {yen(data.standardAllocation)} に上乗せ</p>
         )}
         {active.length === 0 && <p className="border-t border-line2 py-3 text-sm text-sub">これからの予定はありません。</p>}
         {active.map((p) => row(p))}

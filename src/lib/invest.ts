@@ -32,7 +32,7 @@ export async function getInvestData() {
   if (!latest) return null;
   const nowYm = ymKey(latest.year, latest.month);
 
-  const [snapRows, valRows, contribRows, budgetRows] = await Promise.all([
+  const [snapRows, valRows, contribRows, budgetRows, realizedRows] = await Promise.all([
     q(sql`
       SELECT asset_name, (year * 100 + month) AS ym, closing_balance FROM asset_snapshots
       WHERE asset_name IN (${sql.join(POOL_ASSETS.map((a) => sql`${a}`), sql`, `)})
@@ -48,6 +48,7 @@ export async function getInvestData() {
       SELECT year, month, (year * 100 + month) AS ym, total_budget FROM budgets
       WHERE category_name = ${POOL_BUDGET_CATEGORY} ORDER BY ym
     `),
+    q(sql`SELECT id, item_name, sold_ym, buy_amount, sell_amount, memo FROM realized_gains ORDER BY sold_ym DESC, id`),
     
   ]);
 
@@ -118,6 +119,14 @@ export async function getInvestData() {
     pool,
     invested,
     history,
+    realized: realizedRows.map((r) => ({
+      id: Number(r.id),
+      itemName: String(r.item_name),
+      soldYm: Number(r.sold_ym),
+      buyAmount: Number(r.buy_amount),
+      sellAmount: Number(r.sell_amount),
+      memo: (r.memo as string | null) ?? null,
+    })),
     monthlyFund,
     monthlyIdeco,
     savings: {
