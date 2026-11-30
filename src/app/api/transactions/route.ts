@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     }
     if (category) conditions.push(eq(transactions.category, category));
     if (type) conditions.push(eq(transactions.type, type));
-    if (keyword) conditions.push(ilike(transactions.itemName, `%${keyword}%`));
+    if (keyword) conditions.push(or(ilike(transactions.itemName, `%${keyword}%`), ilike(transactions.memo, `%${keyword}%`))!);
     if (amount) conditions.push(or(eq(transactions.expenseAmount, amount), eq(transactions.incomeAmount, amount))!);
 
     const where = conditions.length > 0 ? and(...conditions) : undefined;
@@ -42,7 +42,11 @@ export async function GET(req: NextRequest) {
         .limit(limit)
         .offset(offset),
       db
-        .select({ count: sql<number>`count(*)` })
+        .select({
+          count: sql<number>`count(*)`,
+          expense: sql<number>`coalesce(sum(${transactions.expenseAmount}), 0)`,
+          income: sql<number>`coalesce(sum(${transactions.incomeAmount}), 0)`,
+        })
         .from(transactions)
         .where(where),
     ]);
@@ -50,6 +54,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       data: rows,
       total: Number(countResult[0]?.count ?? 0),
+      sumExpense: Number(countResult[0]?.expense ?? 0),
+      sumIncome: Number(countResult[0]?.income ?? 0),
       page,
       limit,
     });

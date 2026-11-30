@@ -252,6 +252,23 @@ export async function getConsumptionByMonthCategory(fromYear: number) {
   }));
 }
 
+/** 1カテゴリの消費支出を、月・項目名別に（項目名が空なら ''） */
+export async function getConsumptionByMonthItem(category: string, fromYm: number, toYm: number) {
+  const r = await rows(sql`
+    SELECT year, month, coalesce(item_name, '') AS item, sum(expense_amount) AS amount, count(*) AS n
+    FROM transactions
+    WHERE ${CONSUMPTION_WHERE} AND category = ${category} AND (year * 100 + month) BETWEEN ${fromYm} AND ${toYm}
+    GROUP BY year, month, item
+  `);
+  return r.map((x) => ({
+    year: Number(x.year),
+    month: Number(x.month),
+    item: String(x.item ?? ""),
+    amount: Number(x.amount ?? 0),
+    count: Number(x.n ?? 0),
+  }));
+}
+
 /** 各年の指定月、1日〜day 日までの消費支出（カテゴリ別） */
 export async function getConsumptionMonthToDay(fromYear: number, month: number, day: number) {
   const r = await rows(sql`

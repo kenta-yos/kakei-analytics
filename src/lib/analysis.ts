@@ -3,10 +3,11 @@
  */
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { BONUS_CATEGORY } from "@/lib/categories";
+import { BONUS_CATEGORY, sortCategories } from "@/lib/categories";
 import {
   getBonusLedger,
   getConsumptionByMonthCategory,
+  getConsumptionByMonthItem,
   getConsumptionMonthToDay,
   getConsumptionTransactions,
   getLatestData,
@@ -283,4 +284,88 @@ export async function getUpcomingData() {
   }
 
   return { latestDate: latest.date, fromYear, items, forecast };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// カテゴリの月次推移
+// ─────────────────────────────────────────────────────────────────────────────
+
+export const TREND_RANGES = [12, 24, 36] as const;
+
+export type TrendMonth = { year: number; month: number };
+
+type TrendBase = {
+  months: TrendMonth[];
+  /** 最後の月が途中（データの最終日が月末より前） */
+  partial: boolean;
+  latestDate: string;
+};
+
+export type TrendData = TrendBase & { categories: { category: string; values: number[] }[] };
+
+export type TrendDetail = TrendBase & {
+  category: string;
+  values: number[];
+  /** 項目名ごとの月別（期間合計の大きい順）。項目名が空の取引は name = "" */
+  items: { name: string; values: number[]; total: number; count: number }[];
+};
+
+async function trendBase(range: number): Promise<TrendBase | null> {
+  const latest = await getLatestData();
+  if (!latest) return null;
+  const months: TrendMonth[] = [];
+  let ym = { year: latest.year, month: latest.month };
+  for (let i = 0; i < range; i++) {
+    months.unshift(ym);
+    ym = prevMonth(ym.year, ym.month);
+  }
+  const daysInMonth = new Date(latest.year, latest.month, 0).getDate();
+  return { months, partial: latest.day < daysInMonth, latestDate: latest.date };
+}
+
+function monthIndex(months: TrendMonth[]) {
+  return new Map(months.map((m, i) => [ymKey(m.year, m.month), i]));
+}
+
+/** 消費支出のカテゴリ別・月別（直近 range か月） */
+export async function getTrendData(range: number): Promise<TrendData | null> {
+  const base = await trendBase(range);
+  if (!base) return null;
+  const idx = monthIndex(base.months);
+  const data = await getConsumptionByMonthCategory(base.months[0].year);
+  const cats = new Map<string, number[]>();
+  for (const r of data) {
+    const i = idx.get(ymKey(r.year, r.month));
+    if (i === undefined) continue;
+    if (!cats.has(r.category)) cats.set(r.category, Array(range).fill(0));
+    cats.get(r.category)![i] += r.amount;
+  }
+  return {
+    ...base,
+    categories: sortCategories(Array.from(cats.keys())).map((category) => ({ category, values: cats.get(category)! })),
+  };
+}
+
+/** 1カテゴリの月別と、項目名ごとの内訳（直近 range か月） */
+export async function getTrendDetail(category: string, range: number): Promise<TrendDetail | null> {
+  const base = await trendBase(range);
+  if (!base) return null;
+  const idx = monthIndex(base.months);
+  const first = base.months[0];
+  const last = base.months[base.months.length - 1];
+  const data = await getConsumptionByMonthItem(category, ymKey(first.year, first.month), ymKey(last.year, last.month));
+  const values = Array(range).fill(0);
+  const items = new Map<string, { name: string; values: number[]; total: number; count: number }>();
+  for (const r of data) {
+    const i = idx.get(ymKey(r.year, r.month));
+    if (i === undefined) continue;
+    values[i] += r.amount;
+    const name = r.item.trim();
+    if (!items.has(name)) items.set(name, { name, values: Array(range).fill(0), total: 0, count: 0 });
+    const it = items.get(name)!;
+    it.values[i] += r.amount;
+    it.total += r.amount;
+    it.count += r.count;
+  }
+  return { ...base, category, values, items: Array.from(items.values()).sort((a, b) => b.total - a.total) };
 }

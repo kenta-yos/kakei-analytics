@@ -4,11 +4,11 @@
  */
 import { BONUS_CATEGORY } from "@/lib/categories";
 import { getConsumptionTransactions, type TxItem } from "@/lib/finance";
-import { BIG_THRESHOLD, getBonusData, getPaceData, getUpcomingData, getWhyData } from "@/lib/analysis";
+import { BIG_THRESHOLD, getBonusData, getPaceData, getTrendData, getTrendDetail, getUpcomingData, getWhyData } from "@/lib/analysis";
 import { monthProgress, paceBand } from "@/lib/pace";
 import { ymKey } from "@/lib/format";
 
-export type ExportView = "pace" | "why" | "bonus" | "upcoming";
+export type ExportView = "pace" | "why" | "bonus" | "upcoming" | "trend";
 
 export type ExportOptions = {
   prompt: boolean;
@@ -22,6 +22,9 @@ export type ExportOptions = {
   /** why: 対象の年月 */
   year?: number;
   month?: number;
+  /** trend: 直近何か月か・カテゴリ（省略でカテゴリ一覧） */
+  range?: number;
+  category?: string;
 };
 
 const n = (v: number) => Math.round(v).toLocaleString("ja-JP");
@@ -241,6 +244,86 @@ export async function buildExport(view: ExportView, opt: ExportOptions): Promise
     }
   }
 
+  if (view === "trend") return buildTrend(opt);
+
+  return { title, markdown: parts.filter(Boolean).join("\n\n") + "\n" };
+}
+
+/** カテゴリの月次推移 */
+async function buildTrend(opt: ExportOptions) {
+  const range = opt.range ?? 12;
+  const parts: string[] = [];
+  const ml = (m: { year: number; month: number }) => `${m.year}年${m.month}月`;
+
+  if (opt.category) {
+    const d = await getTrendDetail(opt.category, range);
+    if (!d) return { title: "カテゴリの推移", markdown: "データがありません" };
+    const first = d.months[0];
+    const last = d.months[d.months.length - 1];
+    const title = `${d.category}の推移（${ml(first)}〜${ml(last)}）`;
+    if (opt.prompt) {
+      parts.push(
+        "# 家計の分析をお願いします",
+        `## 知りたいこと\n「${d.category}」の支出の月次推移と内訳です。増えた／減った時期とその原因になった内容、無理なく減らせそうなところを教えてください。`,
+        PREMISE,
+        d.partial ? `- ${ml(last)}は${d.latestDate}までの途中の数字です。` : ""
+      );
+    }
+    if (opt.aggregate) {
+      const top = d.items.slice(0, 15);
+      parts.push(
+        "## 月別の支出",
+        table(["年月", "金額"], d.months.map((m, i) => [ml(m), d.values[i]])),
+        "## 内容ごとの合計（上位15）",
+        table(
+          ["内容", "合計", "回数", "月平均"],
+          top.map((it) => [it.name || "（内容なし）", it.total, it.count, it.total / range])
+        ),
+        "## 内容ごとの月別（上位15）",
+        table(["年月", ...top.map((it) => it.name || "（内容なし）")], d.months.map((m, i) => [ml(m), ...top.map((it) => it.values[i])]))
+      );
+    }
+    if (opt.related || opt.all) {
+      const txs = await getConsumptionTransactions({
+        fromYm: ymKey(first.year, first.month),
+        toYm: ymKey(last.year, last.month),
+        categories: [d.category],
+      });
+      parts.push(`## ${d.category}の明細`, txTable(txs));
+    }
+    return { title, markdown: parts.filter(Boolean).join("\n\n") + "\n" };
+  }
+
+  const d = await getTrendData(range);
+  if (!d) return { title: "カテゴリの推移", markdown: "データがありません" };
+  const first = d.months[0];
+  const last = d.months[d.months.length - 1];
+  const title = `カテゴリの推移（${ml(first)}〜${ml(last)}）`;
+  if (opt.prompt) {
+    parts.push(
+      "# 家計の分析をお願いします",
+      `## 知りたいこと\n直近${range}か月の支出を、カテゴリ別・月別にまとめたものです。目立って増えているカテゴリや季節的な動き、見直すとよいところを教えてください。`,
+      PREMISE,
+      d.partial ? `- ${ml(last)}は${d.latestDate}までの途中の数字です。` : ""
+    );
+  }
+  if (opt.aggregate) {
+    parts.push(
+      "## カテゴリ別・月別の支出",
+      table(
+        ["年月", ...d.categories.map((c) => c.category), "合計"],
+        d.months.map((m, i) => [ml(m), ...d.categories.map((c) => c.values[i]), d.categories.reduce((s, c) => s + c.values[i], 0)])
+      )
+    );
+  }
+  if (opt.related || opt.all) {
+    const txs = await getConsumptionTransactions({
+      fromYm: ymKey(first.year, first.month),
+      toYm: ymKey(last.year, last.month),
+      limitPerCategory: opt.all ? undefined : 20,
+    });
+    parts.push(opt.all ? "## 期間内のすべての明細" : "## カテゴリごとの大きい明細（各上位20件）", txTable(txs));
+  }
   return { title, markdown: parts.filter(Boolean).join("\n\n") + "\n" };
 }
 

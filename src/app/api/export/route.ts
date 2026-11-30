@@ -1,12 +1,12 @@
 /**
- * GET /api/export?view=pace|why|bonus|upcoming&prompt=1&aggregate=1&related=1&all=0
- *   pace: &years=2021,2022  why: &year=2026&month=9
+ * GET /api/export?view=pace|why|bonus|upcoming|trend&prompt=1&aggregate=1&related=1&all=0
+ *   pace: &years=2021,2022  why: &year=2026&month=9  trend: &range=24&category=食費
  * 「AIに渡す」用の Markdown を返す
  */
 import { NextRequest, NextResponse } from "next/server";
 import { buildExport, type ExportView } from "@/lib/export";
 
-const VIEWS: ExportView[] = ["pace", "why", "bonus", "upcoming"];
+const VIEWS: ExportView[] = ["pace", "why", "bonus", "upcoming", "trend"];
 
 export async function GET(req: NextRequest) {
   try {
@@ -23,6 +23,8 @@ export async function GET(req: NextRequest) {
       scope: sp.get("scope") === "month" ? "month" : "year",
       year: sp.get("year") ? Number(sp.get("year")) : undefined,
       month: sp.get("month") ? Number(sp.get("month")) : undefined,
+      range: sp.get("range") ? Number(sp.get("range")) : undefined,
+      category: sp.get("category") ?? undefined,
     });
     return NextResponse.json({ data: result });
   } catch (e) {
