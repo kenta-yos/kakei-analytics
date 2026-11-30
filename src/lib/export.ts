@@ -4,11 +4,11 @@
  */
 import { BONUS_CATEGORY } from "@/lib/categories";
 import { getConsumptionTransactions, type TxItem } from "@/lib/finance";
-import { BIG_THRESHOLD, getBonusData, getPaceData, getTrendData, getTrendDetail, getUpcomingData, getWhyData } from "@/lib/analysis";
+import { getBonusData, getPaceData, getTrendData, getTrendDetail } from "@/lib/analysis";
 import { monthProgress, paceBand } from "@/lib/pace";
 import { ymKey } from "@/lib/format";
 
-export type ExportView = "pace" | "why" | "bonus" | "upcoming" | "trend";
+export type ExportView = "pace" | "bonus" | "trend";
 
 export type ExportOptions = {
   prompt: boolean;
@@ -19,9 +19,6 @@ export type ExportOptions = {
   years?: number[];
   /** pace: 年初からの累計か、今月か */
   scope?: "year" | "month";
-  /** why: 対象の年月 */
-  year?: number;
-  month?: number;
   /** trend: 直近何か月か・カテゴリ（省略でカテゴリ一覧） */
   range?: number;
   category?: string;
@@ -117,43 +114,6 @@ export async function buildExport(view: ExportView, opt: ExportOptions): Promise
     }
   }
 
-  if (view === "why") {
-    const year = opt.year!;
-    const month = opt.month!;
-    const why = await getWhyData(year, month);
-    title = `今月の要因（${year}年${month}月）`;
-    if (opt.prompt) {
-      parts.push(
-        "# 家計の分析をお願いします",
-        `## 知りたいこと\n${year}年${month}月の支出が、前月や例年の同じ月と比べてなぜ多い（少ない）のか。原因になった支出と、来月以降の見直し案を教えてください。`,
-        PREMISE
-      );
-    }
-    if (opt.aggregate) {
-      parts.push(
-        "## 合計",
-        `${month}月 ${n(why.totals.current)} 円 / 前月 ${n(why.totals.prev)} 円 / 例年の${month}月平均 ${n(why.totals.yearAvg)} 円（${why.baseYears.join("、")}年）`,
-        "## カテゴリ別",
-        table(
-          ["カテゴリ", `${month}月`, "前月", `例年${month}月平均`, "前月差", "例年差"],
-          why.rows
-            .sort((a, b) => b.current - a.current)
-            .map((r) => [r.category, r.current, r.prev, r.yearAvg, r.current - r.prev, r.current - r.yearAvg])
-        )
-      );
-    }
-    if (opt.related && !opt.all) {
-      const up = why.rows.filter((r) => r.current - r.yearAvg > 0 || r.current - r.prev > 0).map((r) => r.category);
-      const txs = await getConsumptionTransactions({ fromYm: ymKey(year, month), toYm: ymKey(year, month), categories: up });
-      parts.push(`## 増えたカテゴリの明細（${year}年${month}月）`, up.length ? txTable(txs) : "（該当なし）");
-    }
-    if (opt.all) {
-      const p = why.prevMonth;
-      const txs = await getConsumptionTransactions({ fromYm: ymKey(p.year, p.month), toYm: ymKey(year, month) });
-      parts.push(`## ${p.year}年${p.month}月〜${year}年${month}月のすべての明細`, txTable(txs));
-    }
-  }
-
   if (view === "bonus") {
     const bonus = await getBonusData();
     if (!bonus) return { title: BONUS_CATEGORY, markdown: "データがありません" };
@@ -183,12 +143,31 @@ export async function buildExport(view: ExportView, opt: ExportOptions): Promise
           ["年月", "配分", "使える額", "使った額", "月末残高"],
           bonus.ledger.map((l) => [`${l.year}年${l.month}月`, l.allocation, l.totalBudget, l.spent, l.balanceEnd])
         ),
-        "## 今後の予定と残高の見込み",
+        "## 月ごとの収支（終わった月は実績、これからの月は予定からの見込み）",
         table(
-          ["年月", "配分", "予定の支出", "月末残高（見込み）"],
-          bonus.projection.map((p) => [`${p.year}年${p.month}月`, p.allocation, p.planned, p.balance])
+          ["年月", "状態", "繰越", "入る", "出る", "月末残高", "予定の支出"],
+          bonus.rows.map((r) => [
+            `${r.year}年${r.month}月`,
+            r.status === "done" ? "実績" : r.status === "current" ? "途中" : "見込み",
+            r.start,
+            r.in,
+            r.out,
+            r.end,
+            r.plannedOut,
+          ])
         ),
-        table(["年月", "予定", "金額"], bonus.plans.map((p) => [`${p.year}年${p.month}月`, p.itemName, p.amount]))
+        "## 予定（ルール）",
+        table(
+          ["種類", "内容", "金額", "繰り返し", "開始", "終了"],
+          bonus.plans.map((p) => [
+            p.kind,
+            p.itemName,
+            p.amount,
+            p.intervalMonths === 0 ? "1回だけ" : p.intervalMonths === 1 ? "毎月" : p.intervalMonths === 12 ? "毎年" : `${p.intervalMonths}か月ごと`,
+            `${Math.floor(p.startYm / 100)}年${p.startYm % 100}月`,
+            p.endYm ? `${Math.floor(p.endYm / 100)}年${p.endYm % 100}月` : "—",
+          ])
+        )
       );
     }
     if (opt.related || opt.all) {
@@ -199,48 +178,6 @@ export async function buildExport(view: ExportView, opt: ExportOptions): Promise
         categories: [BONUS_CATEGORY],
       });
       parts.push(`## ${BONUS_CATEGORY}の明細`, txTable(txs));
-    }
-  }
-
-  if (view === "upcoming") {
-    const up = await getUpcomingData();
-    if (!up) return { title: "大きな支出の見通し", markdown: "データがありません" };
-    title = "大きな支出の見通し";
-    if (opt.prompt) {
-      parts.push(
-        "# 家計の分析をお願いします",
-        `## 知りたいこと\n過去の実績から拾った、年に数回だけ発生する大きな支出の一覧です。今後12か月にどれくらいの備えが必要か、見落としていそうな支出や減らせそうな支出はないか教えてください。`,
-        PREMISE,
-        `- 1回 ${n(BIG_THRESHOLD)} 円以上で、${up.fromYear}年以降に2年以上発生した支出を拾っています。`
-      );
-    }
-    if (opt.aggregate) {
-      parts.push(
-        "## 今後12か月の見込み（月別）",
-        table(["年月", `${BONUS_CATEGORY}`, "通常の予算"], up.forecast.map((f) => [`${f.year}年${f.month}月`, f.bonus, f.normal])),
-        "## 拾った支出",
-        table(
-          ["内容", "カテゴリ", "周期", "よくある月", "推定額", "次回"],
-          up.items.map((it) => [
-            it.itemName,
-            it.category,
-            it.cycle,
-            it.months.map((m) => `${m}月`).join("・"),
-            it.amount,
-            it.next ? `${it.next.year}年${it.next.month}月` : "—",
-          ])
-        )
-      );
-    }
-    if (opt.related && !opt.all) {
-      parts.push(
-        "## 拾った支出の過去の明細",
-        txTable(up.items.flatMap((it) => it.history))
-      );
-    }
-    if (opt.all) {
-      const txs = await getConsumptionTransactions({ fromYm: ymKey(up.fromYear, 1), toYm: 999912 });
-      parts.push(`## ${up.fromYear}年以降の1回${n(BIG_THRESHOLD)}円以上の明細`, txTable(txs.filter((t) => t.amount >= BIG_THRESHOLD)));
     }
   }
 

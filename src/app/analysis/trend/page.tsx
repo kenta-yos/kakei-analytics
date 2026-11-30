@@ -54,7 +54,13 @@ function Trend() {
         onChange={(r) => router.replace(href({ range: r }), { scroll: false })}
       />
       {category ? (
-        <Detail key={`${category}-${range}`} category={category} range={range} backHref={href({ category: null })} />
+        <Detail
+          key={`${category}-${range}`}
+          category={category}
+          range={range}
+          backHref={href({ category: null })}
+          onSwitch={(c) => router.push(href({ category: c }), { scroll: false })}
+        />
       ) : (
         <List range={range} detailHref={(c) => href({ category: c })} />
       )}
@@ -68,6 +74,8 @@ function Trend() {
 
 function List({ range, detailHref }: { range: Range; detailHref: (c: string) => string }) {
   const { data, error, loading } = useApi<TrendData>(`/api/analysis/trend?range=${range}`);
+  const [sel, setSel] = useState<number | null>(null);
+  const [cmp, setCmp] = useState<"avg" | "prev">("avg");
   const total = useMemo(
     () => (data ? data.months.map((_, i) => data.categories.reduce((s, c) => s + c.values[i], 0)) : []),
     [data]
@@ -77,27 +85,109 @@ function List({ range, detailHref }: { range: Range; detailHref: (c: string) => 
   if (loading && !data) return <Loading />;
   if (!data) return null;
 
-  const last = data.months[data.months.length - 1];
-  const lastLabel = `${last.month}月${data.partial ? `（${Number(data.latestDate.slice(8))}日まで）` : ""}`;
+  const lastIdx = data.months.length - 1;
+  const idx = sel ?? lastIdx;
+  const m = data.months[idx];
+  const isPartial = data.partial && idx === lastIdx;
+  const monthLabel = `${m.year}年${m.month}月${isPartial ? `（${Number(data.latestDate.slice(8))}日まで）` : ""}`;
+  const last = data.months[lastIdx];
+  const lastLabel = `${last.month}月${data.partial ? "（途中）" : ""}`;
   const avg = monthlyAvg(total, data.partial);
+  const cur = total[idx] ?? 0;
+  const breakdown = data.categories
+    .map((c) => ({
+      category: c.category,
+      amount: c.values[idx],
+      base: cmp === "avg" ? monthlyAvg(c.values, data.partial) : idx > 0 ? c.values[idx - 1] : null,
+    }))
+    .filter((c) => c.amount !== 0 || (c.base ?? 0) !== 0)
+    .sort((a, b) => b.amount - a.amount);
+  const showDiff = !(isPartial && cmp === "avg") && !(cmp === "prev" && idx === 0);
+  const prevM = idx > 0 ? data.months[idx - 1] : null;
 
   return (
     <>
       <Card className="flex flex-col gap-2">
         <CardTitle right={<span className="lbl">貯蓄・積立は除く</span>}>支出の合計</CardTitle>
         <div className="grid grid-cols-2 gap-2">
+          <Stat
+            label={monthLabel}
+            value={yen(cur)}
+            sub={
+              !isPartial && (
+                <span className={`text-xs font-bold ${cur > avg ? "text-over" : "text-accent"}`}>
+                  平均より {cur > avg ? "+" : "−"}
+                  {num(Math.abs(cur - avg))}
+                </span>
+              )
+            }
+          />
           <Stat label="月平均" value={yen(avg)} />
-          <Stat label={lastLabel} value={yen(total[total.length - 1] ?? 0)} />
         </div>
-        <BarChart values={total} refLine={avg} partialLast={data.partial} height={120} ariaLabel="月別の支出の合計" />
+        <BarChart
+          values={total}
+          refLine={avg}
+          partialLast={data.partial}
+          height={130}
+          selected={idx}
+          onSelect={setSel}
+          pointLabels={data.months.map(mlabel)}
+          ariaLabel="月別の支出の合計。棒をタップでその月のカテゴリ別の内訳を表示"
+        />
         <BarAxis months={data.months} />
+        <span className="lbl -mt-1">棒をタップするとその月のカテゴリ別の内訳を表示 · 点線は月平均</span>
       </Card>
 
       <Card className="flex flex-col">
-        <CardTitle right={<span className="lbl">月平均 · {lastLabel}</span>}>カテゴリ別</CardTitle>
+        <CardTitle>{m.month}月のカテゴリ別</CardTitle>
+        <Segmented
+          options={[
+            { value: "avg" as const, label: "月平均との差" },
+            { value: "prev" as const, label: prevM ? `前月（${prevM.month}月）との差` : "前月との差" },
+          ]}
+          value={cmp}
+          onChange={setCmp}
+        />
+        {cmp === "prev" && prevM && (
+          <p className="pt-2 text-[12px] text-sub">
+            合計 {yen(cur)}（{prevM.month}月 {yen(total[idx - 1])}、{cur - total[idx - 1] > 0 ? "+" : "−"}
+            {num(Math.abs(cur - total[idx - 1]))}）
+          </p>
+        )}
+        <div className="mt-2" />
+        {(cmp === "prev" ? [...breakdown].sort((a, b) => Math.abs(b.amount - (b.base ?? 0)) - Math.abs(a.amount - (a.base ?? 0))) : breakdown).map((c) => {
+          const diff = c.amount - (c.base ?? 0);
+          return (
+            <Link key={c.category} href={detailHref(c.category)} className="flex flex-col gap-1 border-t border-line2 py-2.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-1 text-[14px] font-medium">
+                  <span className="truncate">{c.category}</span>
+                  <ChevronRight size={14} className="shrink-0 text-sub" />
+                </span>
+                <span className="shrink-0 text-[13px]">
+                  <span className="font-bold">{num(c.amount)}</span>
+                  <span className="text-sub"> · {Math.round((c.amount / (cur || 1)) * 100)}%</span>
+                  {showDiff && (
+                    <span className={`ml-1.5 inline-block min-w-[60px] text-right text-xs font-bold ${diff > 0 ? "text-over" : "text-accent"}`}>
+                      {diff > 0 ? "+" : "−"}
+                      {num(Math.abs(diff))}
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded bg-line2">
+                <div className="h-full rounded bg-accent" style={{ width: `${Math.max(0, Math.min(1, c.amount / (cur || 1))) * 100}%` }} />
+              </div>
+            </Link>
+          );
+        })}
+      </Card>
+
+      <Card className="flex flex-col">
+        <CardTitle right={<span className="lbl">月平均 · {lastLabel}</span>}>カテゴリ別の推移</CardTitle>
         {data.categories.map((c) => {
           const a = monthlyAvg(c.values, data.partial);
-          const cur = c.values[c.values.length - 1] ?? 0;
+          const v = c.values[lastIdx] ?? 0;
           return (
             <Link key={c.category} href={detailHref(c.category)} className="flex flex-col gap-1.5 border-t border-line2 py-3">
               <div className="flex items-baseline justify-between gap-2">
@@ -107,7 +197,7 @@ function List({ range, detailHref }: { range: Range; detailHref: (c: string) => 
                 </span>
                 <span className="text-[13px]">
                   <span className="font-bold">{num(a)}</span>
-                  <span className="text-sub"> · {num(cur)}</span>
+                  <span className="text-sub"> · {num(v)}</span>
                 </span>
               </div>
               <BarChart values={c.values} refLine={a} partialLast={data.partial} height={34} mini ariaLabel={`${c.category}の月別の支出`} />
@@ -135,8 +225,19 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: React
 
 type Tx = { id: number; date: string; itemName: string | null; memo: string | null; expenseAmount: number };
 
-function Detail({ category, range, backHref }: { category: string; range: Range; backHref: string }) {
+function Detail({
+  category,
+  range,
+  backHref,
+  onSwitch,
+}: {
+  category: string;
+  range: Range;
+  backHref: string;
+  onSwitch: (c: string) => void;
+}) {
   const { data, error, loading } = useApi<TrendDetail>(`/api/analysis/trend?range=${range}&category=${encodeURIComponent(category)}`);
+  const list = useApi<TrendData>(`/api/analysis/trend?range=${range}`);
   const [sel, setSel] = useState<number | null>(null);
   const [item, setItem] = useState<string | null>(null);
   const [scope, setScope] = useState<"month" | "all">("month");
@@ -171,6 +272,24 @@ function Detail({ category, range, backHref }: { category: string; range: Range;
       </Link>
 
       <Card className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="lbl">カテゴリ</div>
+            <div className="truncate text-[22px] font-bold leading-tight">{category}</div>
+          </div>
+          <select
+            aria-label="カテゴリを切り替える"
+            value={category}
+            onChange={(e) => onSwitch(e.target.value)}
+            className="h-11 max-w-[46%] shrink-0 rounded-[10px] border border-field bg-card px-2.5 text-[13px] text-ink"
+          >
+            {(list.data?.categories.map((c) => c.category) ?? [category]).map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="grid grid-cols-2 gap-2">
           <Stat
             label={`${mlabel(m)}${isPartial ? `（${Number(data.latestDate.slice(8))}日まで）` : ""}`}

@@ -161,6 +161,24 @@ export const specialExpensesB = pgTable("special_expenses_b", {
 }, (t) => [index("special_expenses_b_year_month_idx").on(t.year, t.month)]);
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 特別経費B の予定（支出・収入）。繰り返しをルールで持つ
+//   interval_months: 0 = 1回だけ（start_ym の月）、1 = 毎月、12 = 毎年、n = n か月ごと
+//   start_ym / end_ym: YYYYMM。end_ym が null なら終わりなし
+// ─────────────────────────────────────────────────────────────────────────────
+export const specialBPlans = pgTable("special_b_plans", {
+  id: serial("id").primaryKey(),
+  kind: varchar("kind", { length: 10 }).notNull().default("支出"), // '支出' | '収入'
+  itemName: text("item_name").notNull(),
+  amount: integer("amount").notNull().default(0),
+  startYm: integer("start_ym").notNull(),
+  endYm: integer("end_ym"),
+  intervalMonths: integer("interval_months").notNull().default(0),
+  memo: text("memo"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 投資評価額テーブル（月次・商品別）
 // ─────────────────────────────────────────────────────────────────────────────
 export const investmentValuations = pgTable("investment_valuations", {

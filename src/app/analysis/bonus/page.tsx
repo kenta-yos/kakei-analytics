@@ -1,31 +1,60 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import AnalysisHeader from "@/components/analysis/AnalysisHeader";
-import LineChart, { MonthAxis } from "@/components/charts/LineChart";
-import { Card, CardTitle, ErrorBox, Legend, Loading, Page, useApi } from "@/components/ui/kit";
-import { PencilIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
+import LineChart from "@/components/charts/LineChart";
+import { Card, CardTitle, ErrorBox, Legend, Loading, Page, Segmented, Skeleton, useApi } from "@/components/ui/kit";
+import { ChevronDown, CloseIcon, PlusIcon, TrashIcon } from "@/components/ui/icons";
 import { num, yen } from "@/lib/format";
+import type { BonusPlanRule, BonusRow } from "@/lib/analysis";
 
 type YM = { year: number; month: number };
 type Usage = { year: number; month: number; bonus: number; used: number; rate: number };
 type BonusData = {
   latestDate: string;
+  standardAllocation: number;
   current: YM & { balance: number };
   lastBonus: YM & { allocation: number };
   monthsSince: number;
   usage: Usage | null;
   pastUsage: Usage[];
-  plans: (YM & { itemName: string; amount: number })[];
-  projection: (YM & { allocation: number; planned: number; balance: number })[];
-  series: { year: number; current: (number | null)[]; previous: (number | null)[] };
+  rows: BonusRow[];
+  plans: BonusPlanRule[];
 };
 
-type Draft = { key: number; ym: string; itemName: string; amount: string };
+/** 編集中の予定。id がなければ新規 */
+type Editing = Partial<BonusPlanRule> & { kind: "支出" | "収入"; startYm: number };
+
+const INTERVALS = [
+  { value: 0, label: "1回だけ" },
+  { value: 1, label: "毎月" },
+  { value: 2, label: "2か月ごと" },
+  { value: 3, label: "3か月ごと" },
+  { value: 6, label: "半年ごと" },
+  { value: 12, label: "毎年" },
+  { value: 24, label: "2年ごと" },
+];
+
+const ymOf = (y: number, m: number) => y * 100 + m;
+const ymText = (ym: number) => `${Math.floor(ym / 100)}年${ym % 100}月`;
+const ymInput = (ym: number) => `${Math.floor(ym / 100)}-${String(ym % 100).padStart(2, "0")}`;
+const parseYmInput = (v: string) => (v ? Number(v.replace("-", "")) : null);
+
+function freqLabel(r: Pick<BonusPlanRule, "intervalMonths" | "startYm" | "endYm">) {
+  const m = r.startYm % 100;
+  if (r.intervalMonths === 0) return `${ymText(r.startYm)}だけ`;
+  const base =
+    r.intervalMonths === 1 ? "毎月" : r.intervalMonths === 12 ? `毎年${m}月` : r.intervalMonths === 24 ? `2年ごと（${m}月）` : `${r.intervalMonths}か月ごと`;
+  return `${base} · ${ymText(r.startYm)}〜${r.endYm ? ymText(r.endYm) : ""}`;
+}
+
+function lastYm(r: BonusPlanRule) {
+  if (r.intervalMonths === 0) return r.startYm;
+  return r.endYm;
+}
 
 export default function BonusPage() {
   const { data, error, loading, reload } = useApi<BonusData>("/api/analysis/bonus");
-  const [draft, setDraft] = useState<Draft[] | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<Editing | null>(null);
 
   return (
     <Page>
@@ -36,54 +65,33 @@ export default function BonusPage() {
         <>
           <Summary data={data} />
           <BalanceChart data={data} />
+          <MonthTable data={data} onEdit={setEditing} />
+          <PlanList data={data} onEdit={setEditing} />
           <UsageCard data={data} />
-          <Plans
-            data={data}
-            draft={draft}
-            saving={saving}
-            onEdit={() =>
-              setDraft(
-                data.plans.map((p, i) => ({ key: i, ym: `${p.year}-${p.month}`, itemName: p.itemName, amount: num(p.amount) }))
-              )
-            }
-            onChange={setDraft}
-            onCancel={() => setDraft(null)}
-            onCommit={async () => {
-              if (!draft) return;
-              setSaving(true);
-              try {
-                // 表示中の6か月分を月ごとに置き換える
-                await Promise.all(
-                  data.projection.map((h) =>
-                    fetch("/api/special-expense", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        year: h.year,
-                        month: h.month,
-                        items: draft
-                          .filter((d) => d.ym === `${h.year}-${h.month}` && d.itemName.trim())
-                          .map((d) => ({ itemName: d.itemName.trim(), plannedAmount: parseInt(d.amount.replace(/[^0-9]/g, ""), 10) || 0 })),
-                      }),
-                    })
-                  )
-                );
-                setDraft(null);
-                await reload();
-              } finally {
-                setSaving(false);
-              }
-            }}
-          />
         </>
+      )}
+      {editing && data && (
+        <RuleSheet
+          initial={editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            await reload();
+          }}
+        />
       )}
     </Page>
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 残高のまとめとグラフ
+// ─────────────────────────────────────────────────────────────────────────────
+
 function Summary({ data }: { data: BonusData }) {
-  const end = data.projection[data.projection.length - 1];
-  const lowest = Math.min(...data.projection.map((p) => p.balance));
+  const future = data.rows.filter((r) => r.status !== "done");
+  const end = data.rows[data.rows.length - 1];
+  const lowest = future.length ? future.reduce((a, b) => (b.end < a.end ? b : a)) : null;
   return (
     <Card className="grid grid-cols-2 gap-3">
       <div>
@@ -92,52 +100,454 @@ function Summary({ data }: { data: BonusData }) {
       </div>
       <div>
         <div className="lbl">
-          {end.year !== data.current.year ? `${end.year}年` : ""}
-          {end.month}月末（見込み）
+          {end.year}年{end.month}月末（見込み）
         </div>
-        <div className={`text-2xl font-bold ${end.balance < 0 ? "text-over" : ""}`}>{yen(end.balance)}</div>
-        <div className={`text-xs font-bold ${lowest < 0 ? "text-over" : "text-accent"}`}>
-          {lowest < 0 ? "途中でマイナスになる見込み" : "足りる見込み"}
-        </div>
+        <div className={`text-2xl font-bold ${end.end < 0 ? "text-over" : ""}`}>{yen(end.end)}</div>
       </div>
+      {lowest && (
+        <div className={`col-span-2 rounded-[10px] px-3 py-2 text-[13px] font-bold ${lowest.end < 0 ? "bg-over-soft text-over" : "bg-accent-soft text-accent"}`}>
+          {lowest.end < 0
+            ? `${lowest.year}年${lowest.month}月末に ${yen(lowest.end)} まで下がる見込み`
+            : `この先いちばん少ないのは ${lowest.year}年${lowest.month}月末の ${yen(lowest.end)}`}
+        </div>
+      )}
     </Card>
   );
 }
 
 function BalanceChart({ data }: { data: BonusData }) {
-  const curIdx = data.current.year === data.series.year ? data.current.month - 1 : -1;
-  const projection: (number | null)[] = Array(12).fill(null);
-  if (curIdx >= 0) {
-    projection[curIdx] = data.current.balance;
-    data.projection.filter((p) => p.year === data.series.year).forEach((p) => (projection[p.month - 1] = p.balance));
-  }
-  const bonusIdx = data.lastBonus.year === data.series.year ? data.lastBonus.month - 1 : null;
+  const rows = data.rows;
+  const lastDone = rows.map((r) => r.status === "done").lastIndexOf(true);
+  const actual = rows.map((r, i) => (i <= lastDone ? r.end : null));
+  const projection = rows.map((r, i) => (i >= lastDone ? r.end : null));
+  const n = rows.length;
 
   return (
-    <Card className="flex flex-col gap-2.5">
-      <CardTitle>残高の推移</CardTitle>
+    <Card className="flex flex-col gap-2">
+      <CardTitle>月末の残高</CardTitle>
       <LineChart
-        xCount={12}
-        height={160}
+        xCount={n}
+        height={150}
         series={[
-          { values: data.series.previous, color: "#B9BBBF", width: 1.6 },
-          { values: data.series.current, color: "#1F5F8B", width: 2.4, endDot: true },
-          { values: projection, color: "#1F5F8B", width: 2.2, dash: "5 4" },
+          { values: actual, color: "#1F5F8B", width: 2.4 },
+          { values: projection, color: "#1F5F8B", width: 2.2, dash: "5 4", endDot: true },
         ]}
-        markers={bonusIdx !== null ? [{ index: bonusIdx, label: "賞与" }] : []}
-        ariaLabel={`特別経費Bの残高推移。${data.series.year}年と前年`}
+        markers={lastDone >= 0 ? [{ index: lastDone, label: "いま" }] : []}
+        ariaLabel="特別経費Bの月末残高。実績と、予定からの見込み"
       />
-      <MonthAxis />
+      <div className="relative h-8 text-[11px] text-sub">
+        {rows.map((r, i) =>
+          r.month === 1 || (r.month - 1) % 3 === 0 ? (
+            <span
+              key={i}
+              className="absolute -translate-x-1/2 whitespace-nowrap text-center leading-tight"
+              style={{ left: `calc(4px + (100% - 8px) * ${n <= 1 ? 0 : i / (n - 1)})` }}
+            >
+              {r.month}
+              {r.month === 1 && <span className="block font-bold text-ink2">{r.year}</span>}
+            </span>
+          ) : null
+        )}
+      </div>
       <Legend
         items={[
-          { label: `${data.series.year}年`, swatch: <span className="h-[3px] w-3.5 bg-accent" /> },
+          { label: "実績", swatch: <span className="h-[3px] w-3.5 bg-accent" /> },
           { label: "予定からの見込み", swatch: <span className="w-3.5 border-t-2 border-dashed border-accent" /> },
-          { label: `${data.series.year - 1}年`, swatch: <span className="h-0.5 w-3.5 bg-faint" /> },
         ]}
       />
     </Card>
   );
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 月ごとの収支
+// ─────────────────────────────────────────────────────────────────────────────
+
+function MonthTable({ data, onEdit }: { data: BonusData; onEdit: (e: Editing) => void }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const firstFuture = data.rows.findIndex((r) => r.status !== "done");
+
+  return (
+    <Card className="flex flex-col">
+      <CardTitle>月ごとの収支</CardTitle>
+      <div className="grid grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)_14px] gap-x-2 pb-1.5 text-right text-[11px] text-sub">
+        <span className="text-left">月</span>
+        <span>入る</span>
+        <span>出る</span>
+        <span>月末残高</span>
+        <span />
+      </div>
+      {data.rows.map((r, i) => {
+        const ym = ymOf(r.year, r.month);
+        const isOpen = open === ym;
+        return (
+          <div key={ym}>
+            {i === firstFuture && (
+              <div className="flex items-center gap-2 py-1.5 text-[11px] font-bold text-accent">
+                <span className="h-px flex-1 bg-accent-line" />
+                ここから見込み
+                <span className="h-px flex-1 bg-accent-line" />
+              </div>
+            )}
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => setOpen(isOpen ? null : ym)}
+              className={`grid w-full grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)_14px] items-center gap-x-2 border-t border-line2 py-2.5 text-right text-[13px] ${
+                r.status === "done" ? "" : "bg-panel/60"
+              }`}
+            >
+              <span className="text-left">
+                <span className="block font-bold leading-tight">
+                  {r.month === 1 || i === 0 ? <span className="text-[10px] font-normal text-sub">{r.year} </span> : null}
+                  {r.month}月
+                </span>
+                <span className="text-[10px] text-sub">{r.status === "done" ? "実績" : r.status === "current" ? "途中" : "予定"}</span>
+              </span>
+              <span className={r.in >= 100000 ? "font-bold text-accent" : ""}>{num(r.in)}</span>
+              <span>{num(r.out)}</span>
+              <span className={`text-[15px] font-bold ${r.end < 0 ? "text-over" : ""}`}>{num(r.end)}</span>
+              <ChevronDown size={14} className={`text-sub transition-transform ${isOpen ? "rotate-180" : ""}`} />
+            </button>
+            {isOpen && <MonthDetail row={r} standard={data.standardAllocation} plans={data.plans} onEdit={onEdit} />}
+          </div>
+        );
+      })}
+    </Card>
+  );
+}
+
+type Tx = { id: number; date: string; itemName: string | null; expenseAmount: number };
+
+function MonthDetail({
+  row,
+  standard,
+  plans,
+  onEdit,
+}: {
+  row: BonusRow;
+  standard: number;
+  plans: BonusPlanRule[];
+  onEdit: (e: Editing) => void;
+}) {
+  const [txs, setTxs] = useState<Tx[] | null>(null);
+  const hasActual = row.status !== "future";
+  useEffect(() => {
+    if (!hasActual) return;
+    fetch(`/api/transactions?year=${row.year}&month=${row.month}&category=${encodeURIComponent("特別経費B")}&type=支出&limit=200`)
+      .then((r) => r.json())
+      .then((j) => setTxs(j.data ?? []));
+  }, [hasActual, row.year, row.month]);
+
+  const ym = ymOf(row.year, row.month);
+  const ruleOf = (id: number) => plans.find((p) => p.id === id);
+  const outItems = row.items.filter((i) => i.kind === "支出");
+  const inItems = row.items.filter((i) => i.kind === "収入");
+  const line = "flex justify-between gap-2 py-1 text-[13px]";
+
+  const planButton = (it: BonusRow["items"][number]) => {
+    const rule = ruleOf(it.ruleId);
+    return (
+      <button key={`${it.ruleId}`} type="button" className={`${line} w-full text-left`} onClick={() => rule && onEdit(rule)}>
+        <span className="min-w-0">
+          {it.itemName}
+          {rule && <span className="ml-1.5 text-[11px] text-sub">{freqLabel(rule).split(" · ")[0]}</span>}
+        </span>
+        <span className="shrink-0 font-bold">{yen(it.amount)}</span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="mb-2 flex flex-col gap-3 rounded-[10px] bg-panel px-3 py-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 text-[13px]">
+        <span className="text-sub">前月からの繰越</span>
+        <span className="text-right">{yen(row.start)}</span>
+        <span className="text-sub">＋ 入る</span>
+        <span className="text-right">{yen(row.in)}</span>
+        <span className="text-sub">− 出る</span>
+        <span className="text-right">{yen(row.out)}</span>
+        <span className="border-t border-line pt-1 font-bold">月末の残高</span>
+        <span className={`border-t border-line pt-1 text-right font-bold ${row.end < 0 ? "text-over" : ""}`}>{yen(row.end)}</span>
+      </div>
+
+      <div>
+        <div className="lbl mb-0.5">入る</div>
+        <div className={line}>
+          <span>
+            {row.allocation !== null ? "予算の配分" : "毎月の配分（標準予算）"}
+            {row.status === "future" && row.allocation !== null && <span className="ml-1.5 text-[11px] text-sub">保存済み</span>}
+          </span>
+          <span className="font-bold">{yen(row.allocation ?? standard)}</span>
+        </div>
+        {inItems.map(planButton)}
+        {row.status === "future" && inItems.length > 0 && row.allocation !== null && row.in === row.allocation && (
+          <p className="text-[11px] text-sub">保存済みの配分のほうが大きいので、収入の予定は配分に含まれているとみなしています。</p>
+        )}
+      </div>
+
+      <div>
+        <div className="mb-0.5 flex items-baseline justify-between">
+          <span className="lbl">出る{hasActual ? "（実績）" : "（予定）"}</span>
+          {hasActual && <span className="lbl">予定 {num(row.plannedOut)} → 実績 {num(row.spent ?? 0)}</span>}
+        </div>
+        {hasActual ? (
+          <>
+            {!txs && <Skeleton className="my-1 h-3.5 w-2/3" />}
+            {txs?.length === 0 && <p className="py-1 text-[13px] text-sub">支出はありません</p>}
+            {txs?.map((t) => (
+              <div key={t.id} className={line}>
+                <span className="min-w-0">
+                  <span className="text-sub">{t.date.slice(5).replace("-", "/")}</span> {t.itemName || "—"}
+                </span>
+                <span className="shrink-0 font-bold">{yen(t.expenseAmount)}</span>
+              </div>
+            ))}
+            {outItems.length > 0 && (
+              <details className="mt-1 text-[13px]">
+                <summary className="cursor-pointer py-1 text-sub">この月の予定（{outItems.length}件）</summary>
+                {outItems.map(planButton)}
+              </details>
+            )}
+          </>
+        ) : (
+          <>
+            {outItems.length === 0 && <p className="py-1 text-[13px] text-sub">予定なし</p>}
+            {outItems.map(planButton)}
+          </>
+        )}
+      </div>
+
+      {row.status !== "done" && (
+        <button type="button" className="btn-small self-start" onClick={() => onEdit({ kind: "支出", startYm: ym, intervalMonths: 0 })}>
+          <PlusIcon size={16} />
+          この月に予定を追加
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 予定（ルール）の一覧
+// ─────────────────────────────────────────────────────────────────────────────
+
+function PlanList({ data, onEdit }: { data: BonusData; onEdit: (e: Editing) => void }) {
+  const [kind, setKind] = useState<"支出" | "収入">("支出");
+  const [showEnded, setShowEnded] = useState(false);
+  const firstOpen = data.rows.find((r) => r.status !== "done");
+  const fromYm = firstOpen ? ymOf(firstOpen.year, firstOpen.month) : 0;
+
+  const all = data.plans.filter((p) => p.kind === kind);
+  const isActive = (p: BonusPlanRule) => {
+    const l = lastYm(p);
+    return l === null || l >= fromYm;
+  };
+  const active = all.filter(isActive).sort((a, b) => b.intervalMonths - a.intervalMonths || a.startYm - b.startYm);
+  const ended = all.filter((p) => !isActive(p)).sort((a, b) => b.startYm - a.startYm);
+  const monthlyTotal = active.filter((p) => p.intervalMonths === 1).reduce((s, p) => s + p.amount, 0);
+
+  const row = (p: BonusPlanRule, dim = false) => (
+    <button
+      key={p.id}
+      type="button"
+      onClick={() => onEdit(p)}
+      className={`flex w-full items-center justify-between gap-2 border-t border-line2 py-2.5 text-left ${dim ? "text-sub" : ""}`}
+    >
+      <span className="min-w-0">
+        <span className="block truncate text-[14px] font-medium">{p.itemName}</span>
+        <span className="block text-[11px] text-sub">{freqLabel(p)}</span>
+      </span>
+      <span className="shrink-0 text-[14px] font-bold">{yen(p.amount)}</span>
+    </button>
+  );
+
+  return (
+    <Card className="flex flex-col">
+      <CardTitle
+        right={
+          <button
+            type="button"
+            className="btn-small"
+            onClick={() => onEdit({ kind, startYm: fromYm || ymOf(data.current.year, data.current.month), intervalMonths: kind === "収入" ? 12 : 1 })}
+          >
+            <PlusIcon size={16} />
+            追加
+          </button>
+        }
+      >
+        予定
+      </CardTitle>
+      <Segmented
+        options={[
+          { value: "支出" as const, label: "支出" },
+          { value: "収入" as const, label: "収入（積み増し）" },
+        ]}
+        value={kind}
+        onChange={(v) => {
+          setKind(v);
+          setShowEnded(false);
+        }}
+      />
+      <div className="mt-2">
+        {kind === "支出" && monthlyTotal > 0 && <p className="pb-1.5 text-[12px] text-sub">毎月の予定の合計 {yen(monthlyTotal)}</p>}
+        {kind === "収入" && (
+          <p className="pb-1.5 text-[12px] text-sub">
+            毎月の配分（標準予算 {yen(data.standardAllocation)}）に上乗せする額。賞与の積み増しなどを入れます。
+          </p>
+        )}
+        {active.length === 0 && <p className="border-t border-line2 py-3 text-sm text-sub">これからの予定はありません。</p>}
+        {active.map((p) => row(p))}
+        {ended.length > 0 && (
+          <button type="button" className="min-h-11 w-full border-t border-line2 text-[13px] text-accent" onClick={() => setShowEnded((s) => !s)}>
+            {showEnded ? "終わった予定を隠す" : `終わった予定（${ended.length}件）`}
+          </button>
+        )}
+        {showEnded && ended.map((p) => row(p, true))}
+      </div>
+    </Card>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 予定の編集シート
+// ─────────────────────────────────────────────────────────────────────────────
+
+function RuleSheet({ initial, onClose, onSaved }: { initial: Editing; onClose: () => void; onSaved: () => void }) {
+  const [kind, setKind] = useState<"支出" | "収入">(initial.kind);
+  const [itemName, setItemName] = useState(initial.itemName ?? "");
+  const [amount, setAmount] = useState(initial.amount !== undefined ? num(initial.amount) : "");
+  const [interval, setIntervalMonths] = useState(initial.intervalMonths ?? 0);
+  const [start, setStart] = useState(ymInput(initial.startYm));
+  const [end, setEnd] = useState(initial.endYm ? ymInput(initial.endYm) : "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/special-b-plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: initial.id,
+          kind,
+          itemName,
+          amount: parseInt(amount.replace(/[^0-9]/g, ""), 10) || 0,
+          intervalMonths: interval,
+          startYm: parseYmInput(start),
+          endYm: interval === 0 ? null : parseYmInput(end),
+        }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? "保存に失敗しました");
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "保存に失敗しました");
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!initial.id) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/special-b-plans?id=${initial.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error((await res.json()).error ?? "削除に失敗しました");
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "削除に失敗しました");
+      setSaving(false);
+    }
+  }
+
+  const field = "h-12 w-full min-w-0 rounded-[10px] border border-field bg-card px-3 text-[15px] outline-none focus:border-accent focus:ring-2 focus:ring-accent";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 lg:items-center" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={initial.id ? "予定を編集" : "予定を追加"}
+        className="flex max-h-[92vh] w-full max-w-[520px] flex-col gap-3 overflow-y-auto rounded-t-[20px] bg-card px-4 pb-[max(env(safe-area-inset-bottom),20px)] pt-2.5 lg:rounded-[20px] lg:pb-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="h-[5px] w-10 self-center rounded bg-field lg:hidden" />
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold">{initial.id ? "予定を編集" : "予定を追加"}</h2>
+          <button type="button" onClick={onClose} aria-label="閉じる" className="flex h-11 w-11 items-center justify-center">
+            <CloseIcon />
+          </button>
+        </div>
+
+        <Segmented
+          options={[
+            { value: "支出" as const, label: "支出" },
+            { value: "収入" as const, label: "収入（積み増し）" },
+          ]}
+          value={kind}
+          onChange={setKind}
+        />
+        <label className="flex flex-col gap-1">
+          <span className="lbl">内容</span>
+          <input className={field} value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder={kind === "収入" ? "例: 冬の賞与" : "例: Claude"} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="lbl">金額（1回あたり）</span>
+          <input className={`${field} text-right text-lg font-bold`} inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="lbl">繰り返し</span>
+          <select className={field} value={interval} onChange={(e) => setIntervalMonths(Number(e.target.value))}>
+            {INTERVALS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className={`grid gap-2 ${interval === 0 ? "grid-cols-1" : "grid-cols-2"}`}>
+          <label className="flex min-w-0 flex-col gap-1">
+            <span className="lbl">{interval === 0 ? "月" : "開始月"}</span>
+            <input type="month" className={field} value={start} onChange={(e) => setStart(e.target.value)} />
+          </label>
+          {interval !== 0 && (
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="lbl">終了月（空なら終わりなし）</span>
+              <input type="month" className={field} value={end} onChange={(e) => setEnd(e.target.value)} />
+            </label>
+          )}
+        </div>
+        {error && <p className="text-[13px] font-bold text-over">{error}</p>}
+
+        <div className={`grid gap-2 pt-1 ${initial.id ? "grid-cols-[52px_minmax(0,1fr)]" : "grid-cols-1"}`}>
+          {initial.id && (
+            <button type="button" aria-label="この予定を削除" className="btn-ghost h-[52px] text-over" onClick={remove} disabled={saving}>
+              <TrashIcon size={18} />
+            </button>
+          )}
+          <button type="button" className="btn-primary" onClick={save} disabled={saving || !itemName.trim() || !start}>
+            {saving ? "保存中…" : "保存"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 使うペース
+// ─────────────────────────────────────────────────────────────────────────────
 
 function UsageCard({ data }: { data: BonusData }) {
   const u = data.usage;
@@ -172,134 +582,6 @@ function UsageCard({ data }: { data: BonusData }) {
           <span className={`text-right text-[13px] ${r.now ? "font-bold text-over" : "text-sub"}`}>{pct(r.rate)}%</span>
         </div>
       ))}
-    </Card>
-  );
-}
-
-function Plans({
-  data,
-  draft,
-  saving,
-  onEdit,
-  onChange,
-  onCancel,
-  onCommit,
-}: {
-  data: BonusData;
-  draft: Draft[] | null;
-  saving: boolean;
-  onEdit: () => void;
-  onChange: (d: Draft[]) => void;
-  onCancel: () => void;
-  onCommit: () => void;
-}) {
-  const months = data.projection.map((p) => ({ ym: `${p.year}-${p.month}`, label: `${p.month}月`, ...p }));
-  const total = data.plans.reduce((s, p) => s + p.amount, 0);
-
-  if (draft) {
-    const set = (key: number, patch: Partial<Draft>) => onChange(draft.map((d) => (d.key === key ? { ...d, ...patch } : d)));
-    return (
-      <Card className="flex flex-col gap-2">
-        <CardTitle right={<span className="rounded-full bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent">編集中</span>}>
-          今後6か月の予定
-        </CardTitle>
-        {draft.map((d) => (
-          <div key={d.key} className="grid grid-cols-[72px_minmax(0,1fr)_96px_40px] items-center gap-1.5">
-            <select
-              aria-label="月"
-              value={d.ym}
-              onChange={(e) => set(d.key, { ym: e.target.value })}
-              className="h-11 rounded-[10px] border border-field bg-card px-2 text-sm"
-            >
-              {months.map((m) => (
-                <option key={m.ym} value={m.ym}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label="内容"
-              value={d.itemName}
-              onChange={(e) => set(d.key, { itemName: e.target.value })}
-              className="h-11 min-w-0 rounded-[10px] border border-field px-2.5 text-[15px]"
-            />
-            <input
-              aria-label="金額"
-              inputMode="numeric"
-              value={d.amount}
-              onChange={(e) => set(d.key, { amount: e.target.value })}
-              className="h-11 min-w-0 rounded-[10px] border border-field px-2.5 text-right text-[15px] font-bold"
-            />
-            <button type="button" aria-label="削除" onClick={() => onChange(draft.filter((x) => x.key !== d.key))} className="flex h-11 items-center justify-center text-sub">
-              <TrashIcon size={18} />
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="btn-ghost"
-          onClick={() => onChange([...draft, { key: Date.now(), ym: months[0].ym, itemName: "", amount: "" }])}
-        >
-          <PlusIcon size={18} />
-          予定を追加
-        </button>
-        <div className="grid grid-cols-2 gap-2 pt-2">
-          <button type="button" className="btn-ghost h-12" onClick={onCancel} disabled={saving}>
-            キャンセル
-          </button>
-          <button type="button" className="btn-primary h-12" onClick={onCommit} disabled={saving}>
-            {saving ? "保存中…" : "確定"}
-          </button>
-        </div>
-      </Card>
-    );
-  }
-
-  return (
-    <Card className="flex flex-col py-3">
-      <CardTitle
-        right={
-          <button type="button" className="btn-small" onClick={onEdit}>
-            <PencilIcon size={16} />
-            予定を編集
-          </button>
-        }
-      >
-        今後6か月の予定
-      </CardTitle>
-      {months.map((m) => {
-        const items = data.plans.filter((p) => p.year === m.year && p.month === m.month);
-        return (
-          <div key={m.ym} className="border-t border-line2 py-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <span className="block text-sm font-bold">
-                  {m.year !== data.current.year ? `${m.year}年` : ""}
-                  {m.label}
-                </span>
-                <span className="lbl">
-                  配分 {num(m.allocation)} − 予定 {num(m.planned)}
-                </span>
-              </div>
-              <div className="shrink-0 text-right">
-                <span className="lbl block">月末の残高</span>
-                <span className={`text-lg font-bold leading-tight ${m.balance < 0 ? "text-over" : "text-accent-deep"}`}>{yen(m.balance)}</span>
-              </div>
-            </div>
-            {items.length === 0 && <div className="py-1 text-[13px] text-mute">予定なし</div>}
-            {items.map((p, i) => (
-              <div key={i} className="flex justify-between py-1 text-sm">
-                <span>{p.itemName}</span>
-                <span className="font-bold">{yen(p.amount)}</span>
-              </div>
-            ))}
-          </div>
-        );
-      })}
-      <div className="flex justify-between border-t border-[#C9C6BE] pt-3 text-sm font-bold">
-        <span>予定の合計</span>
-        <span>{yen(total)}</span>
-      </div>
     </Card>
   );
 }

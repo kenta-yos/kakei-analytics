@@ -130,10 +130,10 @@ export default function HomeView({ year, month }: { year?: number; month?: numbe
             })}
             {overs.length > 0 && (
               <Link
-                href={`/analysis/why?year=${data.year}&month=${data.month}`}
+                href={`/analysis/trend?category=${encodeURIComponent(overs[0].category)}&range=12`}
                 className="flex min-h-11 items-center gap-1 text-[13px] font-medium text-accent"
               >
-                {overs.slice(0, 2).map((o) => o.category).join("・")}が多い理由を見る
+                {overs[0].category}の内訳を見る
                 <ChevronRight size={16} />
               </Link>
             )}
