@@ -90,18 +90,21 @@ function List({ range, detailHref }: { range: Range; detailHref: (c: string) => 
   const m = data.months[idx];
   const isPartial = data.partial && idx === lastIdx;
   const monthLabel = `${m.year}年${m.month}月${isPartial ? `（${Number(data.latestDate.slice(8))}日まで）` : ""}`;
-  const last = data.months[lastIdx];
-  const lastLabel = `${last.month}月${data.partial ? "（途中）" : ""}`;
   const avg = monthlyAvg(total, data.partial);
   const cur = total[idx] ?? 0;
   const breakdown = data.categories
     .map((c) => ({
       category: c.category,
+      values: c.values,
+      avg: monthlyAvg(c.values, data.partial),
       amount: c.values[idx],
       base: cmp === "avg" ? monthlyAvg(c.values, data.partial) : idx > 0 ? c.values[idx - 1] : null,
     }))
-    .filter((c) => c.amount !== 0 || (c.base ?? 0) !== 0)
-    .sort((a, b) => b.amount - a.amount);
+    .sort((a, b) =>
+      cmp === "prev"
+        ? Math.abs(b.amount - (b.base ?? 0)) - Math.abs(a.amount - (a.base ?? 0))
+        : b.amount - a.amount
+    );
   const showDiff = !(isPartial && cmp === "avg") && !(cmp === "prev" && idx === 0);
   const prevM = idx > 0 ? data.months[idx - 1] : null;
 
@@ -155,10 +158,10 @@ function List({ range, detailHref }: { range: Range; detailHref: (c: string) => 
           </p>
         )}
         <div className="mt-2" />
-        {(cmp === "prev" ? [...breakdown].sort((a, b) => Math.abs(b.amount - (b.base ?? 0)) - Math.abs(a.amount - (a.base ?? 0))) : breakdown).map((c) => {
+        {breakdown.map((c) => {
           const diff = c.amount - (c.base ?? 0);
           return (
-            <Link key={c.category} href={detailHref(c.category)} className="flex flex-col gap-1 border-t border-line2 py-2.5">
+            <Link key={c.category} href={detailHref(c.category)} className="flex flex-col gap-1.5 border-t border-line2 py-2.5">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-1 text-[14px] font-medium">
                   <span className="truncate">{c.category}</span>
@@ -168,42 +171,26 @@ function List({ range, detailHref }: { range: Range; detailHref: (c: string) => 
                   <span className="font-bold">{num(c.amount)}</span>
                   <span className="text-sub"> · {Math.round((c.amount / (cur || 1)) * 100)}%</span>
                   {showDiff && (
-                    <span className={`ml-1.5 inline-block min-w-[60px] text-right text-xs font-bold ${diff > 0 ? "text-over" : "text-accent"}`}>
-                      {diff > 0 ? "+" : "−"}
+                    <span className={`ml-1.5 inline-block min-w-[60px] text-right text-xs font-bold ${diff > 0 ? "text-over" : diff < 0 ? "text-accent" : "text-sub"}`}>
+                      {diff > 0 ? "+" : diff < 0 ? "−" : "±"}
                       {num(Math.abs(diff))}
                     </span>
                   )}
                 </span>
               </div>
-              <div className="h-1.5 w-full rounded bg-line2">
-                <div className="h-full rounded bg-accent" style={{ width: `${Math.max(0, Math.min(1, c.amount / (cur || 1))) * 100}%` }} />
-              </div>
+              <BarChart
+                values={c.values}
+                refLine={c.avg}
+                partialLast={data.partial}
+                selected={idx}
+                height={30}
+                mini
+                ariaLabel={`${c.category}の月別の支出。月平均 ${num(c.avg)}`}
+              />
             </Link>
           );
         })}
-      </Card>
-
-      <Card className="flex flex-col">
-        <CardTitle right={<span className="lbl">月平均 · {lastLabel}</span>}>カテゴリ別の推移</CardTitle>
-        {data.categories.map((c) => {
-          const a = monthlyAvg(c.values, data.partial);
-          const v = c.values[lastIdx] ?? 0;
-          return (
-            <Link key={c.category} href={detailHref(c.category)} className="flex flex-col gap-1.5 border-t border-line2 py-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="flex items-center gap-1 text-[15px] font-medium">
-                  {c.category}
-                  <ChevronRight size={14} className="text-sub" />
-                </span>
-                <span className="text-[13px]">
-                  <span className="font-bold">{num(a)}</span>
-                  <span className="text-sub"> · {num(v)}</span>
-                </span>
-              </div>
-              <BarChart values={c.values} refLine={a} partialLast={data.partial} height={34} mini ariaLabel={`${c.category}の月別の支出`} />
-            </Link>
-          );
-        })}
+        <p className="border-t border-line2 pt-2 text-[11px] text-sub">ミニグラフは各カテゴリの{data.months.length}か月の推移（濃い棒が{m.month}月、点線は月平均）</p>
       </Card>
     </>
   );
