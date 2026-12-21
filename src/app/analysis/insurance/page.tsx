@@ -431,9 +431,6 @@ function FurusatoSim({
               {r === 1 ? `上限 ${man(max)}` : man(max * r)}
             </text>
           ))}
-          <text x={pad.l} y={y(vMax) - 4} fontSize={9} fill="#5D6066">
-            上限なら 月 +{num(vMax)}
-          </text>
         </svg>
       </div>
 
