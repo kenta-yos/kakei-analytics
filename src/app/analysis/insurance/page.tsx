@@ -390,10 +390,6 @@ function FurusatoSim({
         <div>
           <div className="lbl">毎月の手取り（{fy}年6月〜）</div>
           <div className="text-2xl font-bold text-accent">+{yen(monthlyUp)}</div>
-          <div className="text-[11px] text-sub">
-            住民税 {yen(none.monthly)} → {yen(after.monthly)}
-            {juneUp !== monthlyUp && `（6月だけ +${num(juneUp)}）`}
-          </div>
         </div>
         <div>
           <div className="lbl">実質の負担</div>
@@ -406,7 +402,8 @@ function FurusatoSim({
         <div className="mt-1.5 flex flex-col gap-1">
           <Flow when={`${data.thisYear}年12月31日まで`} what="寄付する" value={-furusato} />
           {!oneStop && <Flow when={`${fy}年3月ごろ`} what="所得税の還付（確定申告）" value={refund} />}
-          <Flow when={`${fy}年6月〜${fy + 1}年5月`} what="住民税が減る（12か月の合計）" value={annualDown} />
+          <Flow when={`${fy}年6月`} what={`住民税 ${num(none.june)} → ${num(after.june)}`} value={juneUp} />
+          <Flow when={`${fy}年7月〜${fy + 1}年5月`} what={`毎月の住民税 ${num(none.monthly)} → ${num(after.monthly)}`} value={monthlyUp} times={11} />
           <div className="mt-1 flex justify-between border-t border-line pt-1 font-bold">
             <span>差し引き</span>
             <span>{signed(-furusato + refund + annualDown)}</span>
@@ -438,13 +435,16 @@ function FurusatoSim({
   );
 }
 
-function Flow({ when, what, value }: { when: string; what: string; value: number }) {
+function Flow({ when, what, value, times }: { when: string; what: string; value: number; times?: number }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
       <span>
         <span className="text-sub">{when}</span> {what}
       </span>
-      <span className={value < 0 ? "text-over" : "text-accent"}>{signed(value)}</span>
+      <span className={`text-right ${value < 0 ? "text-over" : "text-accent"}`}>
+        {signed(value)}
+        {times && <span className="text-sub"> ×{times}</span>}
+      </span>
     </div>
   );
 }
