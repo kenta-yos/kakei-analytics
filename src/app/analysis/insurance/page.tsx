@@ -20,8 +20,8 @@ export default function InsurancePage() {
   const { data: raw, error, loading } = useApi<InsuranceData | null>("/api/analysis/insurance");
   const [scenarioKey, setScenarioKey] = useState("base");
   const [furusato, setFurusato] = useState(0);
-  // iDeCo は年末調整で出しているので確定申告は不要。ワンストップ特例を基本にする
-  const [oneStop, setOneStop] = useState(true);
+  // 確定申告をする予定なので、確定申告で戻す形を基本にする
+  const [oneStop, setOneStop] = useState(false);
   // ふるさと納税を反映した見込み（来年 6 月以降の住民税を差し替える）
   const data = useMemo(() => (raw ? withFurusato(raw, furusato, oneStop) : null), [raw, furusato, oneStop]);
 
