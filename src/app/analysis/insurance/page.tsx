@@ -244,6 +244,17 @@ function Forecast({ data, scenarioKey, onScenario }: { data: InsuranceData; scen
           </tr>
         </thead>
         <tbody>
+          <tr className="border-t border-line2 font-bold">
+            <td className="py-1.5">収入（給与・賞与の支給）</td>
+            <td className="py-1.5 text-right">{num(now.gross)}</td>
+            <td className="py-1.5 text-right">{num(t.gross)}</td>
+            <td className={`py-1.5 text-right ${t.gross - now.gross > 0 ? "text-accent" : "text-sub"}`}>{signed(t.gross - now.gross)}</td>
+          </tr>
+          <tr>
+            <td colSpan={4} className="pb-0.5 pt-2.5 text-[11px] text-sub">
+              そこから引かれる額
+            </td>
+          </tr>
           {ITEMS.map((i) => (
             <tr key={i.key} className="border-t border-line2">
               <td className="py-1.5">
@@ -258,7 +269,7 @@ function Forecast({ data, scenarioKey, onScenario }: { data: InsuranceData; scen
             </tr>
           ))}
           <tr className="border-t border-ink font-bold">
-            <td className="py-1.5">合計</td>
+            <td className="py-1.5">引かれる額の合計</td>
             <td className="py-1.5 text-right">{num(now.total)}</td>
             <td className="py-1.5 text-right">{num(t.total)}</td>
             <td className={`py-1.5 text-right ${t.total - now.total > 0 ? "text-over" : ""}`}>{signed(t.total - now.total)}</td>
