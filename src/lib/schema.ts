@@ -9,6 +9,7 @@ import {
   timestamp,
   unique,
   index,
+  jsonb,
 } from "drizzle-orm/pg-core";
 
 
@@ -155,6 +156,35 @@ export const realizedGains = pgTable("realized_gains", {
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 給与明細（kind: '給与' | '賞与'）。保険料・税金の実績と来年の見込みに使う
+// standard_amount: 給与は健保の標準報酬月額、賞与は標準賞与額（千円）
+// ytd_*: 明細に載っている年間の累計（支給は通勤手当を除く）
+// ─────────────────────────────────────────────────────────────────────────────
+export const payslips = pgTable("payslips", {
+  id: serial("id").primaryKey(),
+  payDate: date("pay_date").notNull(),
+  kind: varchar("kind", { length: 10 }).notNull(),
+  earnings: jsonb("earnings").$type<Record<string, number>>().notNull().default({}),
+  gross: integer("gross").notNull().default(0),
+  commute: integer("commute").notNull().default(0),
+  health: integer("health").notNull().default(0),
+  nursing: integer("nursing").notNull().default(0),
+  childcare: integer("childcare").notNull().default(0),
+  pension: integer("pension").notNull().default(0),
+  employment: integer("employment").notNull().default(0),
+  residentTax: integer("resident_tax").notNull().default(0),
+  incomeTax: integer("income_tax").notNull().default(0),
+  yearEndAdj: integer("year_end_adj").notNull().default(0),
+  otherDeduction: integer("other_deduction").notNull().default(0),
+  net: integer("net").notNull().default(0),
+  standardAmount: integer("standard_amount"),
+  ytdGross: integer("ytd_gross"),
+  ytdSocial: integer("ytd_social"),
+  ytdTax: integer("ytd_tax"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => [unique("payslips_uniq").on(t.payDate, t.kind)]);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FIRE計算設定テーブル（シミュレーション変数）

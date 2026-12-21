@@ -10,6 +10,7 @@ const TABS = [
   { href: "/analysis/trend", label: "推移" },
   { href: "/analysis/search", label: "明細" },
   { href: "/analysis/bonus", label: "特別経費B" },
+  { href: "/analysis/insurance", label: "保険料" },
 ];
 
 export default function AnalysisHeader({
@@ -39,7 +40,7 @@ export default function AnalysisHeader({
           </button>
         )}
       </div>
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-5 gap-1.5">
         {TABS.map((t) => (
           <Link
             key={t.href}
