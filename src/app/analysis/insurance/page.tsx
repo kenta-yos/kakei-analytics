@@ -20,7 +20,8 @@ export default function InsurancePage() {
   const { data: raw, error, loading } = useApi<InsuranceData | null>("/api/analysis/insurance");
   const [scenarioKey, setScenarioKey] = useState("base");
   const [furusato, setFurusato] = useState(0);
-  const [oneStop, setOneStop] = useState(false);
+  // iDeCo は年末調整で出しているので確定申告は不要。ワンストップ特例を基本にする
+  const [oneStop, setOneStop] = useState(true);
   // ふるさと納税を反映した見込み（来年 6 月以降の住民税を差し替える）
   const data = useMemo(() => (raw ? withFurusato(raw, furusato, oneStop) : null), [raw, furusato, oneStop]);
 
@@ -518,7 +519,7 @@ function Assumptions({ data }: { data: InsuranceData }) {
         <li>
           子ども・子育て支援金は、来年度の率が未発表のため、国の支援金総額の増え方（0.6兆円 → 0.8兆円）から 0.23% → 約0.31%（本人負担 約0.15%）と見込んでいます。5月の給与から変わります。
         </li>
-        <li>住民税は東京23区で計算しています。iDeCo（{yen(data.resident.input.ideco)}）と医療保険の保険料（{yen(data.resident.input.medicalInsurancePremium)}）は家計簿の今年の支払いです。iDeCo の12月分は11月と同じ額で見込んでいます。</li>
+        <li>住民税は東京23区で計算しています。iDeCo（{yen(data.resident.input.ideco)}）と介護医療保険料（{yen(data.resident.input.medicalInsurancePremium)}）は、2026年の年末調整で申告した額です。</li>
         <li>同じ計算で、去年の所得（源泉徴収票）・ふるさと納税 38,000円・iDeCo 約19万円から今年度の住民税を出すと、明細の額（年 368,700円）と一致します。</li>
       </ul>
     </Card>

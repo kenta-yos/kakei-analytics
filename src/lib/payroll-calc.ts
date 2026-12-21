@@ -61,13 +61,17 @@ export function lifeInsuranceDeduction(premium: number, tax: "resident" | "incom
   return 40_000;
 }
 
-/** 所得税の基礎控除（2025・2026年分） */
+/**
+ * 所得税の基礎控除（2026・2027年分。令和8年度改正で本則 62 万円＋時限の上乗せ）。
+ * 合計所得 489 万円以下は上乗せ 42 万円（計 104 万円）、489 万円超は 5 万円
+ */
 export function incomeTaxBasicDeduction(totalIncome: number) {
-  if (totalIncome <= 1_320_000) return 950_000;
-  if (totalIncome <= 3_360_000) return 880_000;
-  if (totalIncome <= 4_890_000) return 680_000;
-  if (totalIncome <= 6_550_000) return 630_000;
-  if (totalIncome <= 23_500_000) return 580_000;
+  if (totalIncome <= 4_890_000) return 1_040_000;
+  if (totalIncome <= 6_550_000) return 670_000;
+  if (totalIncome <= 23_500_000) return 620_000;
+  if (totalIncome <= 24_000_000) return 480_000;
+  if (totalIncome <= 24_500_000) return 320_000;
+  if (totalIncome <= 25_000_000) return 160_000;
   return 0;
 }
 /** 住民税の基礎控除 */

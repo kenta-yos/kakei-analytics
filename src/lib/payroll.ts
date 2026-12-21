@@ -29,8 +29,8 @@ export type ItemKey = "health" | "childcare" | "pension" | "employment" | "resid
 export const ITEM_KEYS: ItemKey[] = ["health", "childcare", "pension", "employment", "residentTax"];
 type Totals = Record<ItemKey, number> & { social: number; total: number; gross: number };
 
-/** 介護医療保険料。家計簿にその年の支払いがないときに使う（2025年分の源泉徴収票の額） */
-const MEDICAL_INSURANCE_FALLBACK = 22_121;
+/** 介護医療保険料（2026年の年末調整で申告した控除証明書の額。家計簿の支払額とは違うので、こちらを使う） */
+const MEDICAL_INSURANCE_PREMIUM = 22_121;
 /**
  * 子ども・子育て支援金の率（被保険者負担）。2026年度は 0.115%（明細の実績）。
  * 2027年度は未発表のため、国の支援金総額（0.6兆円 → 0.8兆円）に比例すると見込む
@@ -195,18 +195,7 @@ export async function getInsuranceData() {
   const idecoLast = idecoRows.length ? Number(idecoRows[idecoRows.length - 1].amount) : 0;
   const idecoLastMonth = idecoRows.length ? Number(idecoRows[idecoRows.length - 1].month) : 12;
   const ideco = idecoRows.reduce((a, r) => a + Number(r.amount), 0) + idecoLast * (12 - idecoLastMonth);
-  // 医療保険の保険料（家計簿の特別経費B）
-  const insRes = await db.execute(sql`
-    SELECT coalesce(sum(expense_amount), 0) AS amount FROM transactions
-    WHERE type = '支出' AND year = ${thisYear} AND item_name ~ '医療保険|生命保険'
-  `);
-  const insurancePaid = Number((insRes.rows[0] as { amount: unknown })?.amount ?? 0);
-  const taxInput: ResidentTaxInput = {
-    salary,
-    social,
-    ideco,
-    medicalInsurancePremium: insurancePaid > 0 ? insurancePaid : MEDICAL_INSURANCE_FALLBACK,
-  };
+  const taxInput: ResidentTaxInput = { salary, social, ideco, medicalInsurancePremium: MEDICAL_INSURANCE_PREMIUM };
   const rt = residentTax(taxInput);
   const currentResident = latest.residentTax;
   const fillResident = (list: Slip[]) =>
