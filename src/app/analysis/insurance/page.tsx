@@ -323,15 +323,15 @@ function FurusatoSim({
   const input = data.resident.input;
   const none = residentTax(input, 0, oneStop);
   const after = residentTax(input, furusato, oneStop);
-  const limit = Math.floor(none.furusatoLimit / 1000) * 1000;
-  const max = Math.ceil(Math.max(none.furusatoLimit * 1.6, furusato) / 10000) * 10000;
+  // 寄付額は上限の目安までしか入れられない
+  const limit = Math.floor(none.furusatoLimit);
+  const max = limit;
   const monthlyUp = none.monthly - after.monthly;
   const juneUp = none.june - after.june;
   const annualDown = none.annual - after.annual;
   const refund = after.incomeTaxRefund;
-  // 端数（住民税の 100 円未満の切り捨てなど）で 2,000 円からずれるので 100 円単位で見せる
-  const burden =
-    furusato <= none.furusatoLimit ? Math.min(furusato, 2000) : Math.round((furusato - annualDown - refund) / 100) * 100;
+  // 上限までなら自己負担は 2,000 円（端数でずれるので計算値ではなく 2,000 円と見せる）
+  const burden = Math.min(furusato, 2000);
   const fy = data.nextYear;
 
   // 寄付額ごとの「毎月の手取りの増え方」
@@ -362,12 +362,12 @@ function FurusatoSim({
         <label className="flex items-baseline gap-1">
           <span className="text-lg font-bold">¥</span>
           <input
-            className={`w-36 border-b border-field bg-transparent text-right text-2xl font-bold outline-none focus:border-accent ${furusato > limit ? "text-over" : ""}`}
+            className={`w-36 border-b border-field bg-transparent text-right text-2xl font-bold outline-none focus:border-accent`}
             inputMode="numeric"
             aria-label="寄付額（円）"
             value={furusato ? num(furusato) : ""}
             placeholder="0"
-            onChange={(e) => onFurusato(Math.min(10_000_000, Number(e.target.value.replace(/[^\d]/g, "")) || 0))}
+            onChange={(e) => onFurusato(Math.min(limit, Number(e.target.value.replace(/[^\d]/g, "")) || 0))}
           />
         </label>
       </div>
@@ -396,8 +396,7 @@ function FurusatoSim({
         </div>
         <div>
           <div className="lbl">実質の負担</div>
-          <div className={`text-2xl font-bold ${burden > 2000 ? "text-over" : ""}`}>{yen(Math.max(0, burden))}</div>
-          <div className="text-[11px] text-sub">{furusato > limit ? `上限を超えた分が戻りません` : "上限までなら 2,000円"}</div>
+          <div className="text-2xl font-bold">{yen(burden)}</div>
         </div>
       </div>
 
@@ -412,17 +411,12 @@ function FurusatoSim({
             <span>{signed(-furusato + refund + annualDown)}</span>
           </div>
         </div>
-        <div className="mt-1.5 text-[11px] text-sub">ほかに返礼品（寄付額の3割まで）が届きます。</div>
       </div>
 
       <div className="mt-3">
         <div className="text-[12px] font-bold">寄付額と、毎月の手取りの増え方</div>
         <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block w-full" role="img" aria-label="寄付額ごとの毎月の手取りの増え方">
           <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} stroke="#E3E1DB" />
-          <line x1={x(none.furusatoLimit)} x2={x(none.furusatoLimit)} y1={pad.t - 6} y2={H - pad.b} stroke="#C8661C" strokeDasharray="3 3" />
-          <text x={x(none.furusatoLimit) + 3} y={pad.t - 2} fontSize={9} fill="#B4530A">
-            上限 {man(none.furusatoLimit)}
-          </text>
           <polyline
             points={pts.map((p) => `${x(p.f).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ")}
             fill="none"
@@ -433,21 +427,15 @@ function FurusatoSim({
           <circle cx={x(furusato)} cy={y(monthlyUp)} r={4} fill="#fff" stroke="#1F5F8B" strokeWidth={2} />
           {[0, 0.5, 1].map((r) => (
             <text key={r} x={x(max * r)} y={H - 4} fontSize={9} fill="#5D6066" textAnchor={r === 0 ? "start" : r === 1 ? "end" : "middle"}>
-              {man(max * r)}
+              {r === 1 ? `上限 ${man(max)}` : man(max * r)}
             </text>
           ))}
           <text x={pad.l} y={y(vMax) - 4} fontSize={9} fill="#5D6066">
             月 +{num(vMax)}
           </text>
         </svg>
-        <div className="text-[11px] text-sub">上限までは寄付するほど毎月の手取りが増え、上限を超えるとほとんど増えなくなります（超えた分は自己負担）。</div>
       </div>
 
-      <div className="mt-2 text-[11px] leading-relaxed text-sub">
-        {oneStop
-          ? "ワンストップ特例は、所得税で戻る分も住民税から引かれるので、毎月の手取りの増え方が大きくなります（合計はほぼ同じ）。確定申告をする年は使えません。"
-          : "確定申告では、所得税の分は春に一度に戻り、残りが住民税から毎月引かれます。iDeCo などで確定申告をするなら、こちらになります。"}
-      </div>
     </Card>
   );
 }
