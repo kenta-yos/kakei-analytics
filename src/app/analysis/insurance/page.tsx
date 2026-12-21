@@ -17,8 +17,12 @@ const sumOf = (s: Slip) => ITEMS.reduce((a, i) => a + s[i.key], 0);
 const man = (v: number) => `${Number((v / 10000).toFixed(1))}万`;
 
 export default function InsurancePage() {
-  const { data, error, loading } = useApi<InsuranceData | null>("/api/analysis/insurance");
+  const { data: raw, error, loading } = useApi<InsuranceData | null>("/api/analysis/insurance");
   const [scenarioKey, setScenarioKey] = useState("base");
+  const [furusato, setFurusato] = useState(0);
+  const [oneStop, setOneStop] = useState(false);
+  // ふるさと納税を反映した見込み（来年 6 月以降の住民税を差し替える）
+  const data = useMemo(() => (raw ? withFurusato(raw, furusato, oneStop) : null), [raw, furusato, oneStop]);
 
   return (
     <Page>
@@ -26,11 +30,12 @@ export default function InsurancePage() {
       {error && <ErrorBox message={error} />}
       {loading && !data && <Loading />}
       {!loading && !error && !data && <Card className="text-sm text-sub">給与明細がまだありません</Card>}
-      {data && (
+      {data && raw && (
         <>
-          <Summary data={data} />
+          <Summary data={data} furusato={furusato} />
           <SlipChart data={data} scenarioKey={scenarioKey} />
           <Forecast data={data} scenarioKey={scenarioKey} onScenario={setScenarioKey} />
+          <FurusatoSim data={raw} furusato={furusato} onFurusato={setFurusato} oneStop={oneStop} onOneStop={setOneStop} />
           <ResidentTax data={data} />
           <Assumptions data={data} />
         </>
@@ -39,11 +44,35 @@ export default function InsurancePage() {
   );
 }
 
+function totalsOf(slips: Slip[]) {
+  const t = { health: 0, childcare: 0, pension: 0, employment: 0, residentTax: 0, social: 0, total: 0, gross: 0 };
+  slips.forEach((s) => {
+    ITEMS.forEach((i) => (t[i.key] += s[i.key]));
+    t.gross += s.gross;
+  });
+  t.social = t.health + t.childcare + t.pension + t.employment;
+  t.total = t.social + t.residentTax;
+  return t;
+}
+
+/** ふるさと納税を反映する（来年 6 月以降の住民税を差し替え、合計を出し直す） */
+function withFurusato(data: InsuranceData, furusato: number, oneStop: boolean): InsuranceData {
+  if (furusato <= 0) return data;
+  const rt = residentTax(data.resident.input, furusato, oneStop);
+  const scenarios = data.scenarios.map((sc) => {
+    const slips = sc.slips.map((s) =>
+      s.kind === "給与" && s.year === data.nextYear && s.month >= 6 ? { ...s, residentTax: s.month === 6 ? rt.june : rt.monthly } : s
+    );
+    return { ...sc, slips, totals: totalsOf(slips.filter((s) => s.year === data.nextYear)) };
+  });
+  return { ...data, scenarios, resident: { ...data.resident, base: rt } };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 今年と来年の合計
 // ─────────────────────────────────────────────────────────────────────────────
 
-function Summary({ data }: { data: InsuranceData }) {
+function Summary({ data, furusato }: { data: InsuranceData; furusato: number }) {
   const now = data.years.find((y) => y.year === data.thisYear)!.totals;
   const [base, raise] = data.scenarios;
   return (
@@ -62,6 +91,7 @@ function Summary({ data }: { data: InsuranceData }) {
         <div className="text-[11px] text-sub">
           {data.thisYear}年より <b className="text-over">{signed(base.totals.total - now.total)}</b>
           {raise.totals.total !== base.totals.total && <>・昇給があると {signed(raise.totals.total - now.total)}</>}
+          {furusato > 0 && <>（ふるさと納税 {yen(furusato)} を反映）</>}
         </div>
       </div>
     </Card>
@@ -263,21 +293,185 @@ function Forecast({ data, scenarioKey, onScenario }: { data: InsuranceData; scen
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 住民税（来年 6 月から）とふるさと納税
+// ふるさと納税のシミュレーション
+// ─────────────────────────────────────────────────────────────────────────────
+
+function FurusatoSim({
+  data,
+  furusato,
+  onFurusato,
+  oneStop,
+  onOneStop,
+}: {
+  data: InsuranceData;
+  furusato: number;
+  onFurusato: (v: number) => void;
+  oneStop: boolean;
+  onOneStop: (v: boolean) => void;
+}) {
+  const input = data.resident.input;
+  const none = residentTax(input, 0, oneStop);
+  const after = residentTax(input, furusato, oneStop);
+  const limit = Math.floor(none.furusatoLimit / 1000) * 1000;
+  const max = Math.ceil((none.furusatoLimit * 1.6) / 10000) * 10000;
+  const monthlyUp = none.monthly - after.monthly;
+  const juneUp = none.june - after.june;
+  const annualDown = none.annual - after.annual;
+  const refund = after.incomeTaxRefund;
+  // 端数（住民税の 100 円未満の切り捨てなど）で 2,000 円からずれるので 100 円単位で見せる
+  const burden = Math.round((furusato - annualDown - refund) / 100) * 100;
+  const fy = data.nextYear;
+
+  // 寄付額ごとの「毎月の手取りの増え方」
+  const W = 320;
+  const H = 120;
+  const pad = { l: 8, r: 8, t: 14, b: 18 };
+  const pts = Array.from({ length: 81 }, (_, i) => (max * i) / 80).map((f) => ({ f, v: none.monthly - residentTax(input, f, oneStop).monthly }));
+  const vMax = Math.max(1, ...pts.map((p) => p.v));
+  const x = (f: number) => pad.l + (f / max) * (W - pad.l - pad.r);
+  const y = (v: number) => H - pad.b - (v / vMax) * (H - pad.t - pad.b);
+  const chips = [
+    { label: "なし", v: 0 },
+    { label: "3万", v: 30000 },
+    { label: "5万", v: 50000 },
+    { label: "8万", v: 80000 },
+    { label: "上限", v: limit },
+  ];
+
+  return (
+    <Card>
+      <CardTitle>ふるさと納税のシミュレーション</CardTitle>
+      <div className="mb-3">
+        <Segmented
+          options={[
+            { value: "return", label: "確定申告で戻す" },
+            { value: "onestop", label: "ワンストップ特例" },
+          ]}
+          value={oneStop ? "onestop" : "return"}
+          onChange={(v) => onOneStop(v === "onestop")}
+        />
+      </div>
+
+      <div className="flex items-baseline justify-between">
+        <span className="text-[13px]">{data.thisYear}年の寄付額</span>
+        <span className={`text-2xl font-bold ${furusato > limit ? "text-over" : ""}`}>{yen(furusato)}</span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={max}
+        step={1000}
+        value={furusato}
+        onChange={(e) => onFurusato(Number(e.target.value))}
+        className="mt-2 w-full accent-[#1F5F8B]"
+        aria-label="寄付額"
+      />
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {chips.map((c) => (
+          <button
+            key={c.label}
+            type="button"
+            onClick={() => onFurusato(c.v)}
+            className={`h-8 rounded-full border px-3 text-[12px] ${furusato === c.v ? "border-ink bg-ink font-bold text-white" : "border-line bg-card"}`}
+          >
+            {c.label}
+            {c.label === "上限" && `（${man(limit)}）`}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-3">
+        <div>
+          <div className="lbl">毎月の手取り（{fy}年6月〜）</div>
+          <div className="text-2xl font-bold text-accent">+{yen(monthlyUp)}</div>
+          <div className="text-[11px] text-sub">
+            住民税 {yen(none.monthly)} → {yen(after.monthly)}
+            {juneUp !== monthlyUp && `（6月だけ +${num(juneUp)}）`}
+          </div>
+        </div>
+        <div>
+          <div className="lbl">実質の負担</div>
+          <div className={`text-2xl font-bold ${burden > 2000 ? "text-over" : ""}`}>{yen(Math.max(0, burden))}</div>
+          <div className="text-[11px] text-sub">{furusato > limit ? `上限を超えた分が戻りません` : "上限までなら 2,000円"}</div>
+        </div>
+      </div>
+
+      <div className="mt-3 rounded-[10px] bg-panel p-3 text-[12.5px]">
+        <div className="font-bold">お金の流れ</div>
+        <div className="mt-1.5 flex flex-col gap-1">
+          <Flow when={`${data.thisYear}年12月31日まで`} what="寄付する" value={-furusato} />
+          {!oneStop && <Flow when={`${fy}年3月ごろ`} what="所得税の還付（確定申告）" value={refund} />}
+          <Flow when={`${fy}年6月〜${fy + 1}年5月`} what="住民税が減る（12か月の合計）" value={annualDown} />
+          <div className="mt-1 flex justify-between border-t border-line pt-1 font-bold">
+            <span>差し引き</span>
+            <span>{signed(-furusato + refund + annualDown)}</span>
+          </div>
+        </div>
+        <div className="mt-1.5 text-[11px] text-sub">ほかに返礼品（寄付額の3割まで）が届きます。</div>
+      </div>
+
+      <div className="mt-3">
+        <div className="text-[12px] font-bold">寄付額と、毎月の手取りの増え方</div>
+        <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 block w-full" role="img" aria-label="寄付額ごとの毎月の手取りの増え方">
+          <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} stroke="#E3E1DB" />
+          <line x1={x(none.furusatoLimit)} x2={x(none.furusatoLimit)} y1={pad.t - 6} y2={H - pad.b} stroke="#C8661C" strokeDasharray="3 3" />
+          <text x={x(none.furusatoLimit) + 3} y={pad.t - 2} fontSize={9} fill="#B4530A">
+            上限 {man(none.furusatoLimit)}
+          </text>
+          <polyline
+            points={pts.map((p) => `${x(p.f).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ")}
+            fill="none"
+            stroke="#1F5F8B"
+            strokeWidth={2}
+            strokeLinejoin="round"
+          />
+          <circle cx={x(furusato)} cy={y(monthlyUp)} r={4} fill="#fff" stroke="#1F5F8B" strokeWidth={2} />
+          {[0, 0.5, 1].map((r) => (
+            <text key={r} x={x(max * r)} y={H - 4} fontSize={9} fill="#5D6066" textAnchor={r === 0 ? "start" : r === 1 ? "end" : "middle"}>
+              {man(max * r)}
+            </text>
+          ))}
+          <text x={pad.l} y={y(vMax) - 4} fontSize={9} fill="#5D6066">
+            月 +{num(vMax)}
+          </text>
+        </svg>
+        <div className="text-[11px] text-sub">上限までは寄付するほど毎月の手取りが増え、上限を超えるとほとんど増えなくなります（超えた分は自己負担）。</div>
+      </div>
+
+      <div className="mt-2 text-[11px] leading-relaxed text-sub">
+        {oneStop
+          ? "ワンストップ特例は、所得税で戻る分も住民税から引かれるので、毎月の手取りの増え方が大きくなります（合計はほぼ同じ）。確定申告をする年は使えません。"
+          : "確定申告では、所得税の分は春に一度に戻り、残りが住民税から毎月引かれます。iDeCo などで確定申告をするなら、こちらになります。"}
+      </div>
+    </Card>
+  );
+}
+
+function Flow({ when, what, value }: { when: string; what: string; value: number }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+      <span>
+        <span className="text-sub">{when}</span> {what}
+      </span>
+      <span className={value < 0 ? "text-over" : "text-accent"}>{signed(value)}</span>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 住民税（来年 6 月から）
 // ─────────────────────────────────────────────────────────────────────────────
 
 function ResidentTax({ data }: { data: InsuranceData }) {
-  const [furusato, setFurusato] = useState(0);
-  const r = residentTax(data.resident.input, furusato);
-  const b = data.resident.base;
+  const r = data.resident.base;
   const inp = data.resident.input;
   const steps = [
     { label: `${data.thisYear}年の給与・賞与（通勤手当を除く）`, value: inp.salary },
-    { label: "給与所得（給与所得控除を引いた額）", value: b.salaryIncome },
+    { label: "給与所得（給与所得控除を引いた額）", value: r.salaryIncome },
     { label: "社会保険料", value: -inp.social },
     { label: "iDeCo", value: -inp.ideco },
-    { label: "生命保険料控除・基礎控除", value: -(b.life + 430_000) },
-    { label: "課税所得", value: b.taxable, bold: true },
+    { label: "生命保険料控除・基礎控除", value: -(r.life + 430_000) },
+    { label: "課税所得", value: r.taxable, bold: true },
   ];
   return (
     <Card>
@@ -291,7 +485,7 @@ function ResidentTax({ data }: { data: InsuranceData }) {
           <div className="lbl">6月から（毎月）</div>
           <div className="text-xl font-bold">{yen(r.monthly)}</div>
           <div className="text-[11px] text-sub">
-            年 {yen(r.annual)}（6月だけ {yen(r.june)}）
+            年 {yen(r.annual)}（6月だけ {yen(r.june)}）{r.credit > 0 && "・ふるさと納税を反映"}
           </div>
         </div>
       </div>
@@ -303,33 +497,9 @@ function ResidentTax({ data }: { data: InsuranceData }) {
             <span>{s.value < 0 ? `−${num(-s.value)}` : num(s.value)}</span>
           </div>
         ))}
-        <div className="text-[11px] text-sub">課税所得の10%から調整控除を引き、均等割 5,000円を足した額です。</div>
-      </div>
-
-      <div className="mt-4 rounded-[10px] bg-panel p-3">
-        <div className="text-[13px] font-bold">ふるさと納税をすると</div>
-        <label className="mt-2 flex items-center gap-2 text-[13px]">
-          <span className="shrink-0">{data.thisYear}年の寄付額</span>
-          <input
-            className="input h-10 flex-1 text-base"
-            inputMode="numeric"
-            value={furusato ? num(furusato) : ""}
-            placeholder="0"
-            onChange={(e) => setFurusato(Number(e.target.value.replace(/[^\d]/g, "")) || 0)}
-          />
-          <span>円</span>
-        </label>
-        <div className="mt-2 text-[12.5px] leading-relaxed">
-          上限の目安は <b>{yen(b.furusatoLimit)}</b>（これを超えた分は自己負担が増えます）。
-          {furusato > 2000 && (
-            <>
-              <br />
-              住民税が年 <b>{yen(b.annual - r.annual)}</b> 下がり（月 {yen(r.monthly)}）、所得税が約 {yen(r.incomeTaxRefund)} 戻ります。
-              自己負担は約 {yen(Math.max(2000, furusato - (b.annual - r.annual) - r.incomeTaxRefund))} です。
-            </>
-          )}
+        <div className="text-[11px] text-sub">
+          課税所得の10%から調整控除{r.credit > 0 && "とふるさと納税の控除"}を引き、均等割 5,000円を足した額です。
         </div>
-        <div className="mt-1 text-[11px] text-sub">ワンストップ特例なら所得税の分も住民税から引かれます（合計はほぼ同じ）。12月31日までの寄付が対象です。</div>
       </div>
     </Card>
   );

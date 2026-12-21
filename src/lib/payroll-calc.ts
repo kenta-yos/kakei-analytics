@@ -96,8 +96,11 @@ export type ResidentTaxInput = {
   medicalInsurancePremium: number;
 };
 
-/** 住民税（東京23区: 所得割10%・均等割5,000円）。furusato はふるさと納税の寄付額 */
-export function residentTax(input: ResidentTaxInput, furusato = 0) {
+/**
+ * 住民税（東京23区: 所得割10%・均等割5,000円）。furusato はふるさと納税の寄付額。
+ * oneStop: ワンストップ特例（所得税で戻る分も住民税から引かれる）。確定申告なら false
+ */
+export function residentTax(input: ResidentTaxInput, furusato = 0, oneStop = false) {
   const salaryIncome = input.salary - salaryDeduction(input.salary);
   const life = lifeInsuranceDeduction(input.medicalInsurancePremium, "resident");
   const deductions = input.social + input.ideco + life + RESIDENT_BASIC_DEDUCTION;
@@ -124,7 +127,9 @@ export function residentTax(input: ResidentTaxInput, furusato = 0) {
   const over = Math.max(0, furusato - 2_000);
   const basic = over * 0.1;
   const special = Math.min(over * (0.9 - itRate * 1.021), incomeLevy * 0.2);
-  const credit = Math.min(incomeLevy, basic + special);
+  // ワンストップ特例の申告特例控除（所得税で戻るはずだった分）
+  const oneStopCredit = oneStop ? (special * (itRate * 1.021)) / (0.9 - itRate * 1.021) : 0;
+  const credit = Math.min(incomeLevy, basic + special + oneStopCredit);
   const PER_CAPITA = 5_000; // 均等割（区 3,000・都 1,000）＋森林環境税 1,000
   const annual = Math.floor((incomeLevy - credit) / 100) * 100 + PER_CAPITA;
   // 6月は端数を含め、7月〜翌5月は 100 円未満を切り捨てた額
@@ -132,7 +137,7 @@ export function residentTax(input: ResidentTaxInput, furusato = 0) {
   const june = annual - monthly * 11;
   // ふるさと納税の上限の目安（特例分が所得割の 2 割に収まる寄付額）
   const furusatoLimit = Math.floor((incomeLevy * 0.2) / (0.9 - itRate * 1.021) + 2_000);
-  const incomeTaxRefund = Math.floor(over * itRate * 1.021);
+  const incomeTaxRefund = oneStop ? 0 : Math.floor(over * itRate * 1.021);
   return {
     salaryIncome,
     deductions,
