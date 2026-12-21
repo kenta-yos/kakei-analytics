@@ -324,13 +324,14 @@ function FurusatoSim({
   const none = residentTax(input, 0, oneStop);
   const after = residentTax(input, furusato, oneStop);
   const limit = Math.floor(none.furusatoLimit / 1000) * 1000;
-  const max = Math.ceil((none.furusatoLimit * 1.6) / 10000) * 10000;
+  const max = Math.ceil(Math.max(none.furusatoLimit * 1.6, furusato) / 10000) * 10000;
   const monthlyUp = none.monthly - after.monthly;
   const juneUp = none.june - after.june;
   const annualDown = none.annual - after.annual;
   const refund = after.incomeTaxRefund;
   // 端数（住民税の 100 円未満の切り捨てなど）で 2,000 円からずれるので 100 円単位で見せる
-  const burden = Math.round((furusato - annualDown - refund) / 100) * 100;
+  const burden =
+    furusato <= none.furusatoLimit ? Math.min(furusato, 2000) : Math.round((furusato - annualDown - refund) / 100) * 100;
   const fy = data.nextYear;
 
   // 寄付額ごとの「毎月の手取りの増え方」
@@ -341,13 +342,6 @@ function FurusatoSim({
   const vMax = Math.max(1, ...pts.map((p) => p.v));
   const x = (f: number) => pad.l + (f / max) * (W - pad.l - pad.r);
   const y = (v: number) => H - pad.b - (v / vMax) * (H - pad.t - pad.b);
-  const chips = [
-    { label: "なし", v: 0 },
-    { label: "3万", v: 30000 },
-    { label: "5万", v: 50000 },
-    { label: "8万", v: 80000 },
-    { label: "上限", v: limit },
-  ];
 
   return (
     <Card>
@@ -365,7 +359,17 @@ function FurusatoSim({
 
       <div className="flex items-baseline justify-between">
         <span className="text-[13px]">{data.thisYear}年の寄付額</span>
-        <span className={`text-2xl font-bold ${furusato > limit ? "text-over" : ""}`}>{yen(furusato)}</span>
+        <label className="flex items-baseline gap-1">
+          <span className="text-lg font-bold">¥</span>
+          <input
+            className={`w-36 border-b border-field bg-transparent text-right text-2xl font-bold outline-none focus:border-accent ${furusato > limit ? "text-over" : ""}`}
+            inputMode="numeric"
+            aria-label="寄付額（円）"
+            value={furusato ? num(furusato) : ""}
+            placeholder="0"
+            onChange={(e) => onFurusato(Math.min(10_000_000, Number(e.target.value.replace(/[^\d]/g, "")) || 0))}
+          />
+        </label>
       </div>
       <input
         type="range"
@@ -377,18 +381,8 @@ function FurusatoSim({
         className="mt-2 w-full accent-[#1F5F8B]"
         aria-label="寄付額"
       />
-      <div className="mt-1 flex flex-wrap gap-1.5">
-        {chips.map((c) => (
-          <button
-            key={c.label}
-            type="button"
-            onClick={() => onFurusato(c.v)}
-            className={`h-8 rounded-full border px-3 text-[12px] ${furusato === c.v ? "border-ink bg-ink font-bold text-white" : "border-line bg-card"}`}
-          >
-            {c.label}
-            {c.label === "上限" && `（${man(limit)}）`}
-          </button>
-        ))}
+      <div className="mt-0.5 text-[11.5px] text-sub">
+        上限の目安は <b className="text-ink">{yen(none.furusatoLimit)}</b>
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-3">
